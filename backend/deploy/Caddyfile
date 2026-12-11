@@ -1,0 +1,40 @@
+# Caddy: terminates HTTPS and forwards to the app on the private network.
+# Certificates come from Let's Encrypt automatically (and are renewed automatically) as soon as
+# DNS for {$API_DOMAIN} points at this server and ports 80/443 are open.
+
+{
+	email {$ACME_EMAIL}
+}
+
+{$API_DOMAIN} {
+	# Compression lives here, not in the app (see README-SLICE3, BREACH).
+	encode zstd gzip
+
+	header {
+		# Browsers: only ever use HTTPS for this host, for a year.
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		# Do not advertise the server software.
+		-Server
+	}
+
+	# Public liveness for an external uptime monitor: readiness only, never details.
+	handle /healthz {
+		rewrite * /actuator/health/readiness
+		reverse_proxy app:8081
+	}
+
+	# The management port is never reachable from outside; refuse the path explicitly too.
+	handle /actuator/* {
+		respond 404
+	}
+
+	handle {
+		# Caddy adds X-Forwarded-For / -Proto; the app trusts them only from private addresses.
+		reverse_proxy app:8080
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}

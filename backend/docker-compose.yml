@@ -1,0 +1,45 @@
+# Local development database and mail catcher. Reads its values from .env (copy .env.example).
+#
+#   docker compose up -d        start
+#   docker compose down -v      stop AND delete all data (the next start re-runs the role script)
+#
+# Port 5433 (not 5432) on purpose: a natively installed PostgreSQL usually owns 5432.
+# Same Postgres major version and same role setup as production and the tests (dev/prod parity).
+services:
+  postgres:
+    image: postgres:18-alpine
+    container_name: sobola-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME}
+      # Bootstrap superuser: administration only. The app connects as sobola_app.
+      POSTGRES_USER: ${DB_SUPERUSER:-postgres}
+      POSTGRES_PASSWORD: ${DB_SUPERUSER_PASSWORD}
+      # Read by deploy/postgres/init/01-roles.sh on first start
+      DB_MIGRATOR_USERNAME: ${DB_MIGRATOR_USERNAME:-sobola_migrator}
+      DB_MIGRATOR_PASSWORD: ${DB_MIGRATOR_PASSWORD}
+      DB_APP_USERNAME: ${DB_USERNAME:-sobola_app}
+      DB_APP_PASSWORD: ${DB_PASSWORD}
+    ports:
+      - "127.0.0.1:5433:5432"   # localhost only, never the whole network
+    volumes:
+      # Postgres 18 images keep data under /var/lib/postgresql/18/docker: mount the parent.
+      - sobola_pgdata18:/var/lib/postgresql
+      - ./deploy/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Catches every email the app sends in dev (N12). Web UI: http://localhost:8025
+  mailpit:
+    image: axllent/mailpit:v1.27
+    container_name: sobola-mailpit
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:1025:1025"   # SMTP
+      - "127.0.0.1:8025:8025"   # web UI
+
+volumes:
+  sobola_pgdata18:

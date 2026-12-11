@@ -1,0 +1,422 @@
+# Sobola Rent backend: plan
+
+The roadmap for the backend. **Read it before starting work and update it when work moves.**
+How to build (structure, conventions, Definition of Done) is in [`CLAUDE.md`](CLAUDE.md). Feature
+specs are in `docs/features/`, runbooks in `docs/runbooks/`, and decisions in `docs/decisions/`.
+
+Old implementation, kept for reference and porting only: `E:\projects\sobola-rent-backend`.
+Below, `OLD:` means a path in that repo, relative to
+`src/main/java/com/idipoedrine/sobola_rent_backend/` unless stated otherwise.
+
+---
+
+## 1. Product
+
+**Sobola Rent** is a rental-management and marketplace platform for Uganda.
+
+| Actor | How they get there | What they do |
+|---|---|---|
+| Visitor | none | browse published listings, read plans and legal documents |
+| Member | signs up (email or `+256` phone) | profile, verify contacts and national ID, become a tenant, apply to be a landlord |
+| Landlord | an approved member with an ACTIVE or GRACE subscription | properties, blocks and units, listings, tenancies, rent records, maintenance |
+| Tenant | a member linked to a unit through a tenancy (not a role) | sees their tenancy, rent records and receipts, raises maintenance requests |
+| Staff | invited `@sobolarent.com` accounts with ranked roles | verification reviews, support, finance, plans, legal, landlord approvals |
+
+**Staff roles** (a lower number means more power; staff act only on roles strictly below their own):
+
+| Role | Level |
+|---|---|
+| SUPER_ADMIN | 0 (at most 2) |
+| PLATFORM_ADMIN | 10 |
+| SUPPORT_ADMIN | 20 |
+| FINANCE_ADMIN | 20 |
+| VERIFICATION_OFFICER | 20 |
+| CASE_OFFICER | 30 |
+
+Permissions are `resource:action` codes.
+
+**Non-negotiables:**
+- **P1:** Sobola never holds rent.
+- Data protection follows the DPPA 2019: NINs and ID images are encrypted, and sensitive reads are audited.
+- Production refuses to start with any dev-only adapter.
+
+## 2. Architecture (summary)
+Spring Modulith modular monolith (`com.sobolarent`). Modules:
+- `platform`: shared, OPEN
+- feature modules: `identity`, `notifications`, `files`, `verification`, `legal`, `payments`,
+  `subscriptions`, `landlords`, `properties`, `listings`, `tenancy`, `rent`, `maintenance`
+
+Each module exposes only its base package (`<Module>Api`, events, public types). Modules talk
+through events where possible. PostgreSQL 18 holds one schema, with migrator and app roles kept
+apart. The system runs as one container behind Caddy on EC2 `af-south-1`.
+
+```
+platform ◄── every module
+identity ◄── notifications, files, verification, legal, payments, subscriptions, landlords, …
+files ◄── identity (profile photo), verification, landlords, listings, maintenance
+payments ◄── subscriptions, rent
+subscriptions ◄── landlords, properties, listings
+properties ◄── listings, tenancy, maintenance
+tenancy ◄── rent, maintenance
+```
+
+## 3. Milestones
+
+Status: ⬜ not started · 🟨 in progress · ✅ done
+
+| # | Milestone | Module(s) | Status | Postman |
+|---|---|---|---|---|
+| M0 | Repository, tooling and CI | all | 🟨 | `M00-platform` |
+| M1 | Platform foundation | platform | ⬜ | `M01-platform` |
+| M2 | Security skeleton | platform.security | ⬜ | (in `M03`) |
+| M3 | Identity A: accounts and sessions | identity | ⬜ | `M03-identity` |
+| M4 | Notifications | notifications | ⬜ | `M04-notifications` |
+| M5 | Identity B: verification, recovery, staff | identity | ⬜ | `M05-identity-staff` |
+| M6 | Files | files | ⬜ | `M06-files` |
+| M7 | Identity verification (NIN / KYC) | verification | ⬜ | `M07-verification` |
+| M8 | Legal | legal | ⬜ | `M08-legal` |
+| M9 | Payments core | payments | ⬜ | `M09-payments` |
+| M10 | Subscriptions | subscriptions | ⬜ | `M10-subscriptions` |
+| M11 | Staff 2FA and production deploy | identity, ops | ⬜ | `M11-staff-2fa` |
+| M12 | Landlord application | landlords | ⬜ | `M12-landlords` |
+| M13 | Properties, blocks and units | properties | ⬜ | `M13-properties` |
+| M14 | Listings and marketplace | listings | ⬜ | `M14-listings` |
+| M15 | Tenancy | tenancy | ⬜ | `M15-tenancy` |
+| M16 | Rent collection and real payment provider | rent, payments | ⬜ | `M16-rent` |
+| M17 | Maintenance requests | maintenance | ⬜ | `M17-maintenance` |
+| M18 | In-app notifications and preferences | notifications | ⬜ | `M18-inbox` |
+
+M0–M10 port the old slices into the new structure (port and refactor; do not copy and paste). M11 is the
+production gate. M12–M18 are new features.
+
+Every milestone also needs the **Definition of Done** from `CLAUDE.md`: tests green, a feature doc,
+a Postman collection, and this file updated. Large milestones may ship as several PRs
+(`feat(identity): … (M3 1/2)`).
+
+---
+
+### M0: Repository, tooling and CI 🟨
+**Goal:** an empty but production-shaped project, with CI green from the first commit.
+- [x] Git repository at `sobola-rent/` (monorepo root); backend in `backend/`; `.github/` at root
+- [x] Base package `com.sobolarent`, `SobolaRentApplication` with `@Modulithic(sharedModules="platform")`
+- [x] pom: Modulith 2.2, actuator, springdoc, validation, Testcontainers, ArchUnit, Spotless, JaCoCo
+- [x] `ModularityTest`, `ApplicationArchitectureTest`, `AbstractIntegrationTest`, `ApplicationIntegrationTest`
+- [x] Config: `application.yaml`, plus `-dev`, `-prod` and `-test` profiles (DB roles, schema `sobola_rent`)
+- [x] Ported: `Dockerfile`, `docker-compose.yml`, `.env.example`, `deploy/**`, `docs/runbooks/**`, old `docs/features/**` (as specs)
+- [x] Workflows: `backend-ci.yml`, `backend-deploy.yml` (manual), `codeql.yml`, `pr-checks.yml`, `dependabot.yml`, PR template
+- [x] Postman: environment, `validate.mjs`, `M00-platform` collection, agent skill
+- [x] `CLAUDE.md` and `plan.md`
+- [ ] User reviews `CLAUDE.md`; first commit; push `main`; create `dev`
+- [ ] GitHub settings: branch protection on `main` and `dev` (require CI, PR checks and CodeQL), squash-only merges, a `production` environment with a required reviewer
+- [ ] First green CI run (runs the Testcontainers test, which needs Docker and so has not run locally)
+
+### M1: Platform foundation ⬜
+**Goal:** the shared building blocks every module uses.
+**OLD:** `infrastructure/{error,web,time,support,audit,settings,validation,persistence,idempotency,ratelimit,scheduling}`, `V1__bootstrap.sql`, `V2__settings.sql`, `V3__audit_log.sql`
+- [ ] `platform.error`:
+  - `ApiException` hierarchy, `ErrorCode` and `CommonErrorCode`
+  - `GlobalExceptionHandler` returning RFC 9457 `ProblemDetail` with `code` and `traceId`
+  - SQLSTATE 23505/23503 mapped to 409 `DATA_CONFLICT`
+- [ ] `platform.web`: `RequestIdFilter`, `PageResponse`, CORS properties
+- [ ] `platform.time`: `BusinessClock` (Africa/Kampala), testable `MutableClock` for tests
+- [ ] `platform.support`: `UuidV7`, `TokenHasher`, `AesGcmCipher`, `SequenceGenerator`, `AdvisoryLocks`
+- [ ] `platform.audit`: `AuditTrail` (MANDATORY transaction, redaction), append-only trigger
+- [ ] `platform.settings`: typed `SettingDefinition`s with DB overrides, Caffeine cache
+- [ ] `platform.validation`: `@ValidUgandaPhone`, `@ValidNin` (the NIN rule is provisional), `@StrongPassword`, `@MinimumAge`, `common-passwords.txt`
+- [ ] `platform.idempotency`: `Idempotency-Key` store (24 h), `JdbcClient`
+- [ ] `platform.ratelimit`: bucket4j filter. `platform.scheduling`: ShedLock config
+- [ ] Modulith event publication registry (JDBC) and its migration
+- [ ] Message bundles: `messages_en.properties` wired through `MessageSource`
+- [ ] Migrations:
+  - `V001__platform_bootstrap.sql`: extensions; grants from migrator to app
+  - `V002__platform_settings.sql`
+  - `V003__platform_audit_log.sql`
+  - `V004__platform_idempotency.sql`
+  - `V005__platform_event_publication.sql`
+  - `V006__platform_shedlock.sql`
+- [ ] Tests:
+  - error contract (each exception maps to the right status, code and traceId)
+  - UUIDv7 ordering
+  - settings override
+  - audit is append-only
+  - idempotent replay
+- **Postman `M01-platform`:** health, readiness, the ProblemDetail shape for 404/401, and the `X-Request-Id` echo
+
+### M2: Security skeleton ⬜
+**Goal:** stateless JWT resource server and the permission model, before any real endpoint exists.
+**OLD:** `infrastructure/security/*`, README-SLICE3 in the old repo root
+- [ ] JWT HS256 with `kid` key rotation (`app.security.jwt.keys[]`). Access TTL 15 min. Issuer `sobola-rent`
+- [ ] `AuthenticatedUser` and `CurrentUser`; user cache (60 s); `JwtToAuthenticatedUserConverter`
+- [ ] `Permissions` (`resource:action` codes), `PublicEndpoints` beans per module, and `EndpointSecurityVerifier` (startup fails if an endpoint has neither)
+- [ ] Staff hierarchy check helper (act only strictly below your own level, never on yourself)
+- [ ] `PasswordChangeGate` (forced password change), `ProblemDetailSecurityHandlers` (401/403 as ProblemDetail)
+- [ ] Replace the M0 placeholder `SecurityConfig`
+- [ ] Tests: missing or invalid or expired token gives 401 `UNAUTHENTICATED`; a missing permission gives 403; the verifier fails on an unannotated endpoint
+- **Postman:** covered in `M03` (needs login)
+
+### M3: Identity A: accounts and sessions ⬜
+**Goal:** members can sign up, sign in and manage their sessions. Old slices 2a and 2b, plus the `MEMBER`/Sobola ID change.
+**OLD:** `feature/identity/**` (`RegisterUser`, `LoginUser`, refresh token families, `LoginThrottle`), `V4`–`V6`, `docs/features/identity.md`
+- Endpoints:
+  - `POST /auth/register`
+  - `POST /auth/login`
+  - `POST /auth/refresh`
+  - `POST /auth/logout`
+  - `GET /me`
+  - `GET /me/sessions`
+  - `DELETE /me/sessions`
+  - `DELETE /me/sessions/{id}`
+  - `POST /me/password`
+- Rules:
+  - Sign-in with email or a `+256` phone.
+  - Everyone signs up as MEMBER and gets a random Sobola ID (`SBL-XXXX-XXXX`, with a check character).
+  - Refresh tokens rotate, with families and a 30 s reuse window; reuse after that revokes the family.
+  - At most 10 sessions per user.
+  - Lockout after 5 failures in 15 min, with a doubling lock; per-IP rate limits.
+  - Passwords follow the policy and the common-password list.
+- [ ] Domain, use cases and web; migrations `V0xx__identity_*`
+- [ ] Bootstrap super admin (forced password change)
+- [ ] Integration tests, ported from the old `Identity*IntegrationTest`
+- **Postman `M03-identity`:** Auth (register, login member, login staff, refresh, logout), Me, error cases (401, 409 duplicate, 422 weak password, 423/429 lockout)
+
+### M4: Notifications ⬜
+**Goal:** reliable email and SMS. This is now a module, not infrastructure.
+**OLD:** `infrastructure/notification/**` (`OutboxStore`, `OutboxDispatcher`, `OutboxJobs`, `Notifications`, `MessageLog`), `V9__notifications.sql`, `docs/features/notifications.md`
+- Endpoints: `GET /admin/users/{id}/messages`
+- Rules:
+  - A transactional outbox: a message exists only if the business change committed.
+  - At-least-once delivery with 2-min leases.
+  - CRITICAL messages go before NORMAL. Every message expires (3 days at most). Up to 8 retries.
+  - Daily SMS cap of 2,000, which CRITICAL messages bypass.
+  - Payloads are encrypted with AES-GCM. History is kept 90 days.
+- [ ] `NotificationsApi.send(...)` plus a listener for module events. Templates come from `messages_en.properties`
+- [ ] Senders: SMTP (SES in prod, Mailpit in dev), Africa's Talking, and LOG (dev/test only; refuses to start in prod)
+- **Postman `M04-notifications`:** admin message log for a user, and a 403 for a member
+
+### M5: Identity B: verification, recovery and staff ⬜
+**Goal:** old slices 2c and 2d.
+**OLD:** `feature/identity/**`, `V7__identity_recovery.sql`, `V8__identity_staff.sql`
+- Endpoints:
+  - `POST /me/verification/{email|phone}` and `/confirm`
+  - `POST /auth/password/forgot`
+  - `POST /auth/password/reset`
+  - `POST /me/{email|phone}` and `/confirm` (contact change)
+  - `POST /auth/staff-invitation/accept`
+  - `POST /admin/staff`, `GET /admin/staff`
+  - `POST /admin/staff/{id}/invitation`
+  - `PUT /admin/staff/{id}/roles`
+  - `POST /admin/staff/{id}/deactivate`
+  - `GET /admin/users/{id}`
+  - `POST /admin/users/lookup`
+  - `POST /admin/users/{id}/{suspend|reactivate|release-phone}`
+  - `DELETE /admin/users/{id}/sessions`
+- Rules:
+  - 6-digit codes, stored as HMACs, valid 15 min, 5 tries.
+  - Staff invitation links last 72 h.
+  - At most 2 super admins.
+  - The hierarchy is enforced on every staff action, and every staff action is audited.
+- **Postman `M05-identity-staff`:** Me/verification, password recovery (the code is read from Mailpit or the log in dev), Admin/staff, Admin/users, and 403 hierarchy cases
+
+### M6: Files ⬜
+**OLD:** `feature/files/**`, `infrastructure/{storage,antivirus,media}`, `V10__files.sql`, `docs/features/files.md`, `docs/runbooks/files-s3.md`
+- Endpoints:
+  - `POST /files`
+  - `GET /files/{id}`
+  - `DELETE /files/{id}`
+  - `GET /files/{id}/content` (signed link, public)
+  - `PUT /me/photo`, `DELETE /me/photo`
+- Rules:
+  - The type is judged from the bytes. ClamAV scans every upload. Images are re-encoded with metadata and GPS stripped.
+  - KYC and landlord documents are sealed (encrypted).
+  - Signed links last 5 min.
+  - Unattached uploads are deleted after 24 h.
+  - Per user: 30 uploads per hour and 200 MB.
+  - Other modules grant access by implementing `FileAccessPolicy` (deny by default).
+- [ ] Storage: LOCAL (dev/test) and S3. Scanners: DEV (EICAR only) and CLAMAV
+- **Postman `M06-files`:** upload (form-data), metadata, signed content link, profile photo, rejection cases (bad type, EICAR, quota)
+
+### M7: Identity verification (NIN / KYC) ⬜
+**OLD:** `feature/verification/**`, `V11__identity_verification.sql`, `docs/features/verification.md`
+- Endpoints:
+  - `GET /me/identity-verification`, `POST /me/identity-verification`
+  - Under `/admin/identity-verifications`:
+    - `GET /summary`
+    - `GET /`
+    - `GET /{id}`
+    - `POST /next`
+    - `POST /{id}/claim`, `DELETE /{id}/claim`
+    - `POST /{id}/{approve|reject|revoke|nin}`
+- Rules:
+  - Requires a verified email and phone.
+  - The member uploads the card front, the back and a selfie. They must be 18 or older. At most 5 submissions in 30 days.
+  - Staff claims last 30 min, and staff never review their own submission.
+  - A NIN already verified elsewhere is flagged through a blind index and blocks approval.
+  - Approval replaces the account's names with the ones on the card.
+  - Retention: 90 days after a rejection, 730 days after a revocation.
+- **Postman `M07-verification`:** member submits (using M6 file ids), officer queue, claim, approve or reject, NIN reveal (audited)
+
+### M8: Legal ⬜
+**OLD:** `feature/legal/**`, `V12__legal_consent.sql`, `docs/features/legal.md`
+- Endpoints:
+  - `GET /legal/{slug}/current`
+  - `GET /legal/{slug}/versions`, `GET /legal/{slug}/versions/{n}`
+  - `GET /me/legal`
+  - `POST /me/legal/acceptances`
+  - `GET /me/consents`, `PUT /me/consents`
+  - `GET /admin/legal/{slug}/draft`, `PUT /admin/legal/{slug}/draft`, `DELETE /admin/legal/{slug}/draft`
+  - `POST /admin/legal/{slug}/draft/publish`
+  - `GET /admin/users/{id}/legal`
+- Rules:
+  - Published versions cannot be changed (DB trigger). Acceptances and consents are append-only.
+  - A material change needs 14 days' notice; after it takes effect members get 403 `TERMS_ACCEPTANCE_REQUIRED`.
+  - Marketing consent is off by default.
+- [ ] **Hook into sign-up:** `POST /auth/register` now requires the shown versions (an identity listener or a `LegalApi` call)
+- **Postman `M08-legal`:** public docs, admin draft and publish, member acceptance, consents, the gate case
+
+### M9: Payments core ⬜
+**OLD:** `feature/payments/**`, `V13__payments_core.sql`, `docs/features/payments.md`
+- Endpoints:
+  - `POST /payments/webhooks/{provider}`
+  - `GET /me/payments`, `GET /me/payments/{id}`
+  - `GET /admin/payments`, `GET /admin/payments/{id}`
+- Rules:
+  - A `PaymentGateway` port. Only a SIMULATED provider exists, and it refuses to start in prod.
+  - An `Idempotency-Key` is required.
+  - A signed webhook inbox. A double-entry ledger whose DB rejects unbalanced entries.
+  - Pending payments are re-checked after 10 min and expire after 24 h.
+  - A mismatched amount or currency gives NEEDS_REVIEW.
+  - Modules plug in by implementing `PaymentPurpose`.
+- **Postman `M09-payments`:** simulated webhook (with a signature pre-request script), my payments, admin payments
+
+### M10: Subscriptions ⬜
+**OLD:** `feature/subscriptions/**`, `V14__subscriptions.sql`, `docs/features/subscriptions.md`
+- Endpoints:
+  - `GET /plans`, `GET /plans/{code}`
+  - `GET /me/subscription`
+  - `POST /me/subscription/payments`
+  - `POST /me/subscription/change`, `DELETE /me/subscription/change`
+  - `POST /me/subscription/cancel`, `DELETE /me/subscription/cancel`
+  - `GET /admin/plans`, `POST /admin/plans`
+  - `GET /admin/plans/{id}`, `PATCH /admin/plans/{id}`
+  - `POST /admin/plans/{id}/versions`
+  - `GET /admin/subscriptions`, `GET /admin/subscriptions/{id}`
+  - `POST /admin/subscriptions/grants`
+- Rules:
+  - PENDING_PAYMENT → ACTIVE → GRACE (7 days) → LAPSED, or CANCELLED.
+  - Periods are whole Kampala days. Renewal is manual, with reminders 7, 3 and 1 days before.
+  - Upgrades are prorated (rounded up). Downgrades apply at the next period and must fit current usage (`LandlordUsage`).
+  - A price rise needs 30 days' notice. Staff can grant up to 24 months.
+- **Postman `M10-subscriptions`:** plans, checkout and pay (simulated), change and cancel, admin plans, versions and grants
+
+### M11: Staff 2FA and production deploy ⬜
+**Goal:** the launch gate for staff accounts (old planned slice 2e), and turning deployment on.
+- [ ] Staff TOTP 2FA:
+  - enrol, confirm, disable (by a higher rank), recovery codes
+  - `POST /auth/login` returns a 2FA challenge for staff
+  - `POST /auth/login/2fa`
+- [ ] Enable a `workflow_run` trigger in `backend-deploy.yml`; configure secrets and the `production` environment; dry-run `deploy.sh --rollback`
+- [ ] Runbooks re-checked against the new image name `ghcr.io/edrine23/sobola-rent/backend`
+- **Postman `M11-staff-2fa`**
+
+### M12: Landlord application ⬜ (new)
+**Goal:** a member becomes a landlord.
+- Flow:
+  1. The member applies with business details and LANDLORD_DOCUMENT files.
+  2. Staff review: approve or reject, with claims as in M7.
+  3. On approval, the member accepts the Landlord Agreement (M8) and is offered a subscription (M10).
+  4. LANDLORD is granted on the first ACTIVE subscription (listening to `SubscriptionActivated`).
+- Endpoints (draft):
+  - `GET /me/landlord-application`, `POST /me/landlord-application`
+  - `/admin/landlord-applications`: list, get, claim, approve, reject
+- Needs: verified identity (M7), `FileAccessPolicy` for LANDLORD_DOCUMENT
+- **Postman `M12-landlords`**
+
+### M13: Properties, blocks and units ⬜ (new)
+**Goal:** landlords model their portfolio.
+- Entities:
+  - Property: name, district, area, GPS (optional), type
+  - Block
+  - Unit: label, bedrooms, rent amount in UGX, rent period, status VACANT, OCCUPIED or UNAVAILABLE
+- Endpoints (draft): `/landlord/properties` CRUD, `/landlord/properties/{id}/blocks` CRUD, `/landlord/blocks/{id}/units` CRUD
+- Rules:
+  - Implement `LandlordUsage` for subscriptions. Creation is blocked when the plan limit is reached.
+  - Read-only while LAPSED.
+  - Ownership is checked per property.
+- **Postman `M13-properties`**
+
+### M14: Listings and marketplace ⬜ (new)
+**Goal:** vacant units are advertised publicly.
+- Rules:
+  - A landlord publishes a listing for a VACANT unit, with photos (LISTING_PHOTO files become public on publish).
+  - Optional staff approval (`/admin/listings/{id}/approve`).
+  - A listing is visible only while the landlord's subscription is ACTIVE or GRACE.
+- Endpoints (draft):
+  - `GET /listings` (filters: district, price range, bedrooms; paged), `GET /listings/{id}`
+  - `/landlord/listings` CRUD, plus publish and unpublish
+  - `/admin/listings` moderation
+- Search: Postgres full-text plus filters. An ADR is needed before adding any search engine.
+- **Postman `M14-listings`**
+
+### M15: Tenancy ⬜ (new)
+**Goal:** link a member to a unit and track what is owed.
+- Rules:
+  - The landlord invites a member (by Sobola ID or phone) to a unit. The member accepts.
+  - A verified ID is required to accept.
+  - Tenancy agreement template and terms: start date, rent, period, deposit.
+  - The unit becomes OCCUPIED. Ending the tenancy frees the unit.
+- Rent records:
+  - the schedule is generated per period (Kampala days)
+  - reminders through notifications (`tenancy.rent_reminder`)
+  - CASH payments are recorded by the landlord and confirmed by the tenant
+- Endpoints (draft):
+  - `/landlord/tenancies` (invite, list, end)
+  - `/me/tenancies` (accept, view)
+  - `/me/tenancies/{id}/rent-records`
+  - `/landlord/rent-records/{id}/cash`
+  - `/me/rent-records/{id}/confirm`
+- **Postman `M15-tenancy`**
+
+### M16: Rent collection and real payment provider ⬜ (new)
+**Goal:** tenants pay rent by mobile money without Sobola holding it (**P1**).
+- [ ] An ADR choosing the provider (Flutterwave, Pesapal, Yo! Payments, MTN/Airtel direct) and the settlement model, so funds go to the landlord's own account
+- [ ] Provider adapter behind `PaymentGateway`; rent implements `PaymentPurpose`
+- [ ] Old 7b: refunds needing two people, receipts (EFRIS question pending), finance views, daily settlement report
+- [ ] Before real money: WAL archiving and PITR live (see launch gates)
+- **Postman `M16-rent`**
+
+### M17: Maintenance requests ⬜ (new)
+- Rules:
+  - A tenant raises a request (category, description, MAINTENANCE_PHOTO files).
+  - The landlord triages: status OPEN → IN_PROGRESS → RESOLVED → CLOSED, with comments.
+  - Both parties are notified on changes. The landlord gets file access through `FileAccessPolicy`.
+- Endpoints (draft): `/me/maintenance-requests`, `/landlord/maintenance-requests`
+- **Postman `M17-maintenance`**
+
+### M18: In-app notifications and preferences ⬜
+**Goal:** old planned slice 3b.
+- Endpoints: `GET /me/notifications`, mark as read, and `GET|PUT /me/notification-preferences`
+- [ ] SES bounce and complaint handling; Africa's Talking delivery reports
+- **Postman `M18-inbox`**
+
+---
+
+## 4. Backlog (not scheduled)
+- Reservations (unpaid-reservation expiry, `RESERVATION_EXPIRY_DAYS`)
+- Cases module (CASE_OFFICER), including the "claim my number now" flow
+- Automatic ID checks (Smile ID / NIRA), selfie liveness, refugee ID and passport
+- Luganda and Swahili message bundles and legal translations
+- Reviews and ratings; landlord–tenant messaging
+- Frontend (web) in `sobola-rent/web/`, which reuses the root workflows
+
+## 5. Launch gates (not code, all required before public launch)
+- [ ] Counsel's text for the Terms of Service, Privacy Notice, Landlord Agreement and Subscription Terms
+- [ ] PDPO registration (DPPA 2019)
+- [ ] URA EFRIS question answered by the accountant
+- [ ] Continuous WAL archiving and point-in-time recovery (before real money)
+- [ ] Domain `sobolarent.com`, SES production access, Africa's Talking sender ID
+- [ ] Staff 2FA (M11)
+
+## 6. Changes to this plan
+| Date | Change |
+|---|---|
+| 2026-12-11 | Plan created from the old repo. Notifications (M4) moved ahead of Identity B (M5), because verification codes and password recovery must send messages. |

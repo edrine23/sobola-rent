@@ -1,0 +1,11 @@
+spring:
+  datasource:
+    hikari:
+      # Each cached test context keeps its own pool; small pools leave room for many contexts.
+      maximum-pool-size: 4
+      minimum-idle: 1
+
+logging:
+  level:
+    root: WARN
+    com.sobolarent: INFO

@@ -1,0 +1,70 @@
+{
+  "info": {
+    "_postman_id": "0b6c1a52-8f0e-4b6f-9a51-3f8f2e0c0d00",
+    "name": "M00 Platform",
+    "description": "Milestone M0: the app is up. Import together with sobola-rent.local.postman_environment.json and select that environment. Start the app with `docker compose up -d` then `./mvnw spring-boot:run -Dspring-boot.run.profiles=dev` in backend/.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [{ "key": "token", "value": "{{accessToken}}", "type": "string" }]
+  },
+  "item": [
+    {
+      "name": "Public",
+      "item": [
+        {
+          "name": "Health",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{hostUrl}}/actuator/health",
+              "host": ["{{hostUrl}}"],
+              "path": ["actuator", "health"]
+            },
+            "description": "Liveness of the whole app, including the database. Public."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('status is UP', () => pm.expect(pm.response.json().status).to.eql('UP'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Unknown API path is denied",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/does-not-exist",
+              "host": ["{{baseUrl}}"],
+              "path": ["does-not-exist"]
+            },
+            "description": "Until M2 every API path is denied by the placeholder security config."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 or 403', () => pm.expect(pm.response.code).to.be.oneOf([401, 403]));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

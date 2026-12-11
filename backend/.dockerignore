@@ -1,0 +1,7 @@
+# Only what the build needs goes into the Docker build context. Smaller context = faster builds,
+# and secrets or local junk can never end up baked into an image.
+*
+!.mvn/
+!mvnw
+!pom.xml
+!src/main/

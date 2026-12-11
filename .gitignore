@@ -1,0 +1,6 @@
+# IDE and OS files (each project folder has its own .gitignore for build output)
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db

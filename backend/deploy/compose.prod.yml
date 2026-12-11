@@ -1,0 +1,114 @@
+# Production stack for one server: Caddy (the only thing the internet can reach) -> app -> Postgres.
+#
+# On the server this directory lives at /opt/sobola and is driven by deploy/deploy.sh:
+#   docker compose -f compose.prod.yml --env-file .env.prod --env-file release.env up -d
+#
+# Network layout (the important security property of this file):
+#   edge  : caddy <-> app        (caddy publishes 80/443; nothing else publishes any port)
+#   data  : app <-> postgres     (internal: true = no route to the internet at all)
+#   scan  : app <-> clamav       (clamav needs the internet for signature updates, app does too)
+# Docker-published ports bypass the host firewall (ufw), which is why Postgres and the app
+# publish NOTHING. They are reachable only through these private networks.
+
+name: sobola
+
+x-logging: &logging
+  # Without rotation, container logs grow until the disk is full.
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
+services:
+  caddy:
+    image: caddy:2.11-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"   # HTTP/3
+    environment:
+      API_DOMAIN: ${API_DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data        # certificates: keep, or Let's Encrypt rate limits bite
+      - caddy_config:/config
+    networks: [edge]
+    depends_on:
+      app:
+        condition: service_healthy
+    logging: *logging
+
+  app:
+    image: ghcr.io/edrine23/sobola-rent/backend:${APP_TAG:?set APP_TAG in release.env}
+    restart: unless-stopped
+    env_file: .env.prod
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      DB_URL: jdbc:postgresql://postgres:5432/${DB_NAME}
+    # A hard memory ceiling; the JVM sizes its heap to 75% of it (see Dockerfile).
+    mem_limit: 1536m
+    stop_grace_period: 40s      # > spring.lifecycle.timeout-per-shutdown-phase (30s)
+    networks: [edge, data, scan]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      clamav:
+        condition: service_healthy
+    logging: *logging
+
+  # Virus scanning of uploads (Files, F7). Publishes nothing; only the app reaches it on 3310.
+  # Memory: about 1.5 GB in normal use. Signature reloads run without a second copy in memory
+  # (ConcurrentDatabaseReload no), so scanning pauses for a few seconds during each reload instead.
+  clamav:
+    image: clamav/clamav:1.5
+    restart: unless-stopped
+    environment:
+      CLAMD_CONF_ConcurrentDatabaseReload: "no"
+    volumes:
+      - clamav_db:/var/lib/clamav   # signatures survive restarts (no 300 MB download each time)
+    mem_limit: 2g
+    networks: [scan]
+    healthcheck:
+      test: ["CMD-SHELL", "clamdcheck.sh"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 300s          # the first start downloads the signature database
+    logging: *logging
+
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME}
+      POSTGRES_USER: ${DB_SUPERUSER}
+      POSTGRES_PASSWORD: ${DB_SUPERUSER_PASSWORD}
+      DB_MIGRATOR_USERNAME: ${DB_MIGRATOR_USERNAME}
+      DB_MIGRATOR_PASSWORD: ${DB_MIGRATOR_PASSWORD}
+      DB_APP_USERNAME: ${DB_USERNAME}
+      DB_APP_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    shm_size: 256mb
+    networks: [data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    logging: *logging
+
+networks:
+  edge:
+  data:
+    internal: true
+  scan:
+
+volumes:
+  pgdata:
+  clamav_db:
+  caddy_data:
+  caddy_config:
