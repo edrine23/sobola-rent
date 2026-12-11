@@ -34,7 +34,7 @@ services:
 
   # Catches every email the app sends in dev (N12). Web UI: http://localhost:8025
   mailpit:
-    image: axllent/mailpit:v1.27
+    image: axllent/mailpit:v1.34
     container_name: sobola-mailpit
     restart: unless-stopped
     ports:
