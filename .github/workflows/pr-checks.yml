@@ -37,7 +37,7 @@ jobs:
             release
           requireScope: false
           subjectPattern: ^[a-z].+$
-          subjectPatternError: Start the subject with a lower-case letter, e.g. "feat(identity): add sign-in".
+          subjectPatternError: 'Start the subject with a lower-case letter, e.g. "feat(identity): add sign-in".'
 
   dependency-review:
     name: Dependency review
