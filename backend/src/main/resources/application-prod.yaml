@@ -1,0 +1,19 @@
+server:
+  # Trust X-Forwarded-* only from the reverse proxy (Caddy on the Docker network).
+  forward-headers-strategy: native
+
+logging:
+  structured:
+    format:
+      console: ecs
+
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+
+management:
+  # Actuator on its own port: Caddy only forwards 8080, so probes and metrics stay internal.
+  server:
+    port: 8081

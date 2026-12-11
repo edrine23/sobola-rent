@@ -1,0 +1,61 @@
+# Deploy a published backend image to production.
+#
+# Manual only until milestone M11 (staff 2FA, the deploy gate). Then add a `workflow_run`
+# trigger on "Backend CI" for main. The `production` environment must require a reviewer.
+#
+# Repository secrets (Settings > Environments > production):
+#   DEPLOY_HOST              api.sobolarent.com
+#   DEPLOY_USER              deploy (the non-admin user from docs/runbooks/server-setup.md)
+#   DEPLOY_SSH_KEY           private key allowed only to run the deploy script
+#   DEPLOY_HOST_FINGERPRINT  SHA256 fingerprint of the server's host key
+#
+# The server-side script (backend/deploy/deploy.sh) pulls the image, swaps it in, waits for
+# healthy and rolls back automatically if it is not.
+name: Backend deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Image tag to deploy (the full commit SHA of a green main build)
+        required: true
+        type: string
+      rollback:
+        description: Roll back to the previous release instead (tag is ignored)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-deploy
+  cancel-in-progress: false   # never interrupt a deploy half-way
+
+jobs:
+  deploy:
+    name: Deploy to production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment:
+      name: production
+      url: https://api.sobolarent.com/healthz
+    steps:
+      - name: Check the tag
+        if: ${{ !inputs.rollback }}
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          [[ "$TAG" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::tag must be a full 40-character commit SHA"; exit 1; }
+
+      - name: Run the deploy script on the server
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1.2.5
+        env:
+          ARGS: ${{ inputs.rollback && '--rollback' || inputs.tag }}
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          fingerprint: ${{ secrets.DEPLOY_HOST_FINGERPRINT }}
+          envs: ARGS
+          script: /opt/sobola/deploy.sh $ARGS

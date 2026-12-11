@@ -1,0 +1,15 @@
+spring:
+  config:
+    # Run from the IDE without exporting variables: values come from ./.env
+    import: optional:file:.env[.properties]
+
+server:
+  compression:
+    enabled: true
+    min-response-size: 1024
+    mime-types: application/json,application/problem+json
+
+management:
+  endpoint:
+    health:
+      show-details: always

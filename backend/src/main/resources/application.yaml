@@ -1,0 +1,58 @@
+# Shared configuration. Profiles: dev (local, reads ./.env), test (Testcontainers), prod.
+# Feature settings live under app.<module>.* and are added by the milestone that needs them.
+spring:
+  application:
+    name: sobola-rent-backend
+
+  datasource:
+    # The APPLICATION role (sobola_app): reads and writes rows, owns nothing.
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+    hikari:
+      maximum-pool-size: 10
+      connection-init-sql: SET search_path TO sobola_rent
+
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        default_schema: sobola_rent
+        jdbc:
+          time_zone: UTC
+        default_batch_fetch_size: 20
+
+  flyway:
+    # Migrations run as the schema OWNER (sobola_migrator), never as the app role.
+    user: ${DB_MIGRATOR_USERNAME:${DB_USERNAME}}
+    password: ${DB_MIGRATOR_PASSWORD:${DB_PASSWORD}}
+    placeholders:
+      app_role: ${spring.datasource.username}
+    locations: classpath:db/migration
+    schemas: sobola_rent
+    default-schema: sobola_rent
+    create-schemas: true
+    validate-on-migrate: true
+
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
+
+server:
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+
+app:
+  time:
+    business-zone: Africa/Kampala
