@@ -66,7 +66,7 @@ Status: ⬜ not started · 🟨 in progress · ✅ done
 
 | # | Milestone | Module(s) | Status | Postman |
 |---|---|---|---|---|
-| M0 | Repository, tooling and CI | all | 🟨 | `M00-platform` |
+| M0 | Repository, tooling and CI | all | ✅ | `M00-platform` |
 | M1 | Platform foundation | platform | ⬜ | `M01-platform` |
 | M2 | Security skeleton | platform.security | ⬜ | (in `M03`) |
 | M3 | Identity A: accounts and sessions | identity | ⬜ | `M03-identity` |
@@ -95,7 +95,7 @@ a Postman collection, and this file updated. Large milestones may ship as severa
 
 ---
 
-### M0: Repository, tooling and CI 🟨
+### M0: Repository, tooling and CI ✅
 **Goal:** an empty but production-shaped project, with CI green from the first commit.
 - [x] Git repository at `sobola-rent/` (monorepo root); backend in `backend/`; `.github/` at root
 - [x] Base package `com.sobolarent`, `SobolaRentApplication` with `@Modulithic(sharedModules="platform")`
@@ -106,9 +106,9 @@ a Postman collection, and this file updated. Large milestones may ship as severa
 - [x] Workflows: `backend-ci.yml`, `backend-deploy.yml` (manual), `codeql.yml`, `pr-checks.yml`, `dependabot.yml`, PR template
 - [x] Postman: environment, `validate.mjs`, `M00-platform` collection, agent skill
 - [x] `CLAUDE.md` and `plan.md`
-- [ ] User reviews `CLAUDE.md`; first commit; push `main`; create `dev`
-- [ ] GitHub settings: branch protection on `main` and `dev` (require CI, PR checks and CodeQL), squash-only merges, a `production` environment with a required reviewer
-- [ ] First green CI run (runs the Testcontainers test, which needs Docker and so has not run locally)
+- [x] User reviews `CLAUDE.md`; first commit; push `main`; create `dev`
+- [x] GitHub settings: branch protection on `main` and `dev` (require CI, PR checks and CodeQL), squash-only merges, a `production` environment with a required reviewer
+- [x] First green CI run (2026-12-11; the Testcontainers test also passed locally with Docker on 2026-12-12)
 
 ### M1: Platform foundation ⬜
 **Goal:** the shared building blocks every module uses.
@@ -420,3 +420,4 @@ a Postman collection, and this file updated. Large milestones may ship as severa
 | Date | Change |
 |---|---|
 | 2026-12-11 | Plan created from the old repo. Notifications (M4) moved ahead of Identity B (M5), because verification codes and password recovery must send messages. |
+| 2026-12-12 | M0 done. `dev` is the default branch. Rulesets `protect-main` and `protect-dev` require a PR (squash only), Backend CI, PR checks, Dependency review and CodeQL. Backend CI now runs on every PR and push (no path filter), so the required checks always report. |
