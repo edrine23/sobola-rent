@@ -2,6 +2,7 @@ package com.sobolarent.identity.domain;
 
 import jakarta.persistence.LockModeType;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -18,6 +19,15 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, UUID
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<RefreshToken> findByTokenHash(String tokenHash);
+
+    /** Live (current, unexpired, unrevoked) tokens of a user, oldest first. */
+    @Query("""
+            select t from RefreshToken t
+            where t.userId = :userId and t.revokedAt is null and t.rotatedAt is null and t.expiresAt > :now
+            order by t.issuedAt""")
+    List<RefreshToken> findLiveByUser(@Param("userId") UUID userId, @Param("now") Instant now);
+
+    boolean existsByFamilyIdAndUserIdAndRevokedAtIsNull(UUID familyId, UUID userId);
 
     /** Ends a session: every token of the family that is not already revoked. */
     @Modifying(flushAutomatically = true, clearAutomatically = true)

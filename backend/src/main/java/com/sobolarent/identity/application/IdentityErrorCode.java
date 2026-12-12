@@ -8,6 +8,8 @@ public enum IdentityErrorCode implements ErrorCode {
     AUTH_INVALID_CREDENTIALS,
     /** 401. The refresh token is unknown, expired, revoked or was reused: sign in again. */
     AUTH_REFRESH_TOKEN_INVALID,
+    /** 429 with Retry-After. Too many wrong passwords for this email/phone (or account): wait. */
+    AUTH_TOO_MANY_ATTEMPTS,
     /** 403, after a correct password. */
     ACCOUNT_SUSPENDED,
     /** 403, after a correct password. */
@@ -25,7 +27,9 @@ public enum IdentityErrorCode implements ErrorCode {
     /** 422. The new password is the current one. */
     PASSWORD_REUSED,
     /** 422. The password contains the person's name, email or phone number. */
-    PASSWORD_TOO_PERSONAL;
+    PASSWORD_TOO_PERSONAL,
+    /** 404. Not one of my live sessions (someone else's looks the same). */
+    SESSION_NOT_FOUND;
 
     @Override
     public String code() {

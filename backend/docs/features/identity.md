@@ -6,7 +6,7 @@ security (M2, [security.md](security.md)) by implementing `AuthenticatedUserLoad
 | Part | What | Status |
 |---|---|---|
 | M3 A | sign-up, sign-in, refresh, sign-out, `/me`, password change, Sobola ID, first super admin (`V007`) | built |
-| M3 B | lockout, per-IP limits, sessions list, log out everywhere, 10-session cap | next |
+| M3 B | lockout, per-IP limits, sessions list, log out everywhere, 10-session cap (`V008`) | built |
 | M5 | email and phone verification, password reset, contact change, staff accounts | planned |
 
 ## Endpoints
@@ -19,6 +19,9 @@ security (M2, [security.md](security.md)) by implementing `AuthenticatedUserLoad
 | `POST /api/v1/auth/logout` | public (the refresh token is the proof) | 204, safe to repeat |
 | `GET /api/v1/me` | any signed-in user | profile, roles, permissions, `mustChangePassword` |
 | `POST /api/v1/me/password` | any signed-in user | 200 + a **new session**; body `{"currentPassword","newPassword"}` |
+| `GET /api/v1/me/sessions` | any signed-in user | my devices, most recently used first: `id`, `startedAt`, `lastActiveAt`, `expiresAt`, `clientPlatform`, `userAgent`, `ipAddress` |
+| `DELETE /api/v1/me/sessions/{id}` | any signed-in user | 204: signs that device out |
+| `DELETE /api/v1/me/sessions` | any signed-in user | 204: log out everywhere, this device included |
 
 Sign-up body: `{"firstName","lastName","email","phone","password"}`. Both email and phone are
 required. Terms acceptance joins sign-up in M8.
@@ -47,6 +50,8 @@ a password change, replace the stored tokens with the ones in the answer.
 |---|---|---|
 | `AUTH_INVALID_CREDENTIALS` | 401 | wrong password or unknown account (identical on purpose) |
 | `AUTH_REFRESH_TOKEN_INVALID` | 401 | refresh token unknown, expired, revoked or reused |
+| `AUTH_TOO_MANY_ATTEMPTS` | 429 + `Retry-After` | too many wrong passwords for this email/phone, or on password change |
+| `SESSION_NOT_FOUND` | 404 | not one of my live sessions (someone else's looks the same) |
 | `ACCOUNT_SUSPENDED`, `ACCOUNT_DEACTIVATED` | 403 | only after a correct password |
 | `EMAIL_ALREADY_REGISTERED`, `PHONE_ALREADY_REGISTERED` | 409 | |
 | `STAFF_EMAIL_NOT_ALLOWED` | 422 | `@sobolarent.com` addresses cannot sign up |
@@ -54,8 +59,8 @@ a password change, replace the stored tokens with the ones in the answer.
 | `CURRENT_PASSWORD_INCORRECT`, `PASSWORD_REUSED` | 422 | password change |
 | `ORIGIN_NOT_ALLOWED` | 403 | web refresh or sign-out from another origin |
 
-Plus the common `VALIDATION_FAILED` (400, every bad field in `errors[]`), `UNAUTHENTICATED` and
-`PASSWORD_CHANGE_REQUIRED`.
+Plus the common `VALIDATION_FAILED` (400, every bad field in `errors[]`), `UNAUTHENTICATED`,
+`PASSWORD_CHANGE_REQUIRED` and `RATE_LIMITED` (429 + `Retry-After`, the per-IP limits).
 
 ## Rules
 - **Everyone who signs up is a MEMBER.** Being a tenant is a tenancy (a relationship to a unit),
@@ -82,6 +87,22 @@ Plus the common `VALIDATION_FAILED` (400, every bad field in `errors[]`), `UNAUT
 
   Each refresh token expires at the earlier of "issued + idle" and "session start + maximum".
 - **Sign-out** ends this device's session; its access token lives on for at most 15 minutes.
+- **Wrong-password lockout**, per typed email or phone (one key however it is spelled), whether or
+  not an account exists, so a lockout reveals nothing. 5 wrong passwords within 15 minutes lock
+  sign-in for 15 minutes, even with the right password; each lockout in a row doubles it, up to
+  60 minutes; a day without a lockout starts over; a successful sign-in clears the count. Never
+  permanent: that would let anyone lock a victim out for good. The phone still works while the
+  email is locked. Failures are saved in their own transaction, so the failing request cannot roll
+  them back. The current-password check of a signed-in user is throttled the same way, per account.
+  Audited `auth.login_locked` (hashed key, never the email).
+- **Per-IP limits**: 30 sign-ins a minute, 30 sign-ups an hour, 120 refreshes a minute. Generous
+  on purpose: Ugandan mobile networks put many people behind one address. In production the
+  address comes from Caddy's `X-Forwarded-For`. Kept in memory per server (Redis later).
+- **Session cap**: at most 10 live sessions per account; a new sign-in beyond that signs out the
+  least recently used device (`SESSION_LIMIT`).
+- **Log out everywhere** revokes every refresh token and moves the token cut-off to now, so live
+  access tokens stop too. Audited `auth.logged_out_everywhere`. Ending one device's session only
+  revokes its refresh token.
 - **Password change** needs the current password. It ends every session and moves the account's
   token cut-off to now, so live access tokens die too, and answers a fresh session for this
   device. It clears a forced password change.
@@ -109,7 +130,10 @@ Plus the common `VALIDATION_FAILED` (400, every bad field in `errors[]`), `UNAUT
   by migrations and **read-only for the app**. Lower `hierarchy_level` = more power.
   `AccountsIntegrationTest` keeps `permission` equal to `Permissions.java`.
 - `refresh_token`: SHA-256 of each token, grouped by `family_id` (one family = one device session),
-  with `session_started_at`, rotation and revocation.
+  with `session_started_at`, rotation and revocation. The family id is the session id in `/me/sessions`.
+- `login_throttle` (`V008`): failed attempts per SHA-256 of the typed identifier (or `reauth:<user>`),
+  the lock count and `locked_until`. Deleted on success.
+- `V008` also gives `idempotency_key.user_id` its foreign key to `user_account`.
 
 | Role | Level | Staff |
 |---|---|---|
@@ -122,11 +146,16 @@ Plus the common `VALIDATION_FAILED` (400, every bad field in `errors[]`), `UNAUT
 
 ## Settings
 `app.identity.*` (start-up): `refresh-reuse-grace` (30 s), `staff-email-domains`
-(`sobolarent.com`), `bootstrap-admin.*`. Runtime settings: the four session lifetimes above.
+(`sobolarent.com`), `bootstrap-admin.*`. Runtime settings: the four session lifetimes above,
+`IDENTITY_MAX_SESSIONS_PER_USER` (10), `IDENTITY_LOGIN_MAX_FAILED_ATTEMPTS` (5),
+`IDENTITY_LOGIN_LOCK_MINUTES` (15), `IDENTITY_LOGIN_LOCK_MAX_MINUTES` (60),
+`IDENTITY_LOGIN_PER_IP_PER_MINUTE` (30), `IDENTITY_REGISTER_PER_IP_PER_HOUR` (30),
+`IDENTITY_REFRESH_PER_IP_PER_MINUTE` (120).
 
 ## Postman
 `postman/collections/M03-identity.postman_collection.json`. Run it top to bottom: it signs up a new
-random member each run. Set `staffLogin`/`staffPassword` to also run "Login staff".
+random member each run. Set `staffLogin`/`staffPassword` to also run "Login staff". The sign-up limit
+(30 an hour per address) allows about six full runs an hour; restarting the app resets it.
 
 ## Concepts used here
 - **Role vs relationship**: a role is platform-wide ("may create properties"); a relationship is

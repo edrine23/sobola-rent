@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -96,9 +97,25 @@ class PlatformSafeguardsIntegrationTest extends AbstractIntegrationTest {
     @Nested
     class NoDoubleCharges {
 
-        private final UUID tenant = UUID.randomUUID();
+        private UUID tenant;
         private final Payment payment = new Payment("+256772123456", 450_000);
         private final AtomicInteger charges = new AtomicInteger();
+
+        /** Idempotency records belong to a real account (foreign key since V008). */
+        @BeforeEach
+        void anAccount() {
+            tenant = UUID.randomUUID();
+            String random = tenant.toString().replace("-", "").substring(0, 12);
+            appJdbc.sql("""
+                            INSERT INTO user_account (id, sobola_id, first_name, last_name, email, status)
+                            VALUES (?, ?, 'Test', 'Tenant', ?, 'ACTIVE')""")
+                    .params(
+                            tenant,
+                            "SBL-" + random.substring(0, 4).toUpperCase() + "-"
+                                    + random.substring(4, 8).toUpperCase(),
+                            random + "@example.com")
+                    .update();
+        }
 
         private Receipt charge(String key, Payment request) {
             return idempotency.run(tenant, "rent.pay", key, request, Receipt.class, () -> {

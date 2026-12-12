@@ -21,10 +21,26 @@ public final class IdentityTestClient {
     private final RestClient http;
 
     public IdentityTestClient(int port) {
+        this(port, randomAddress());
+    }
+
+    /**
+     * Every client looks like its own phone on its own network: the per-IP limits (30 sign-ups an
+     * hour) would otherwise count the whole suite against 127.0.0.1. Tests run with
+     * {@code forward-headers-strategy: native}, like production behind Caddy.
+     */
+    public IdentityTestClient(int port, String clientAddress) {
         this.http = RestClient.builder()
                 .baseUrl("http://localhost:" + port)
+                .defaultHeader("X-Forwarded-For", clientAddress)
                 .defaultStatusHandler(HttpStatusCode::isError, (request, response) -> {})
                 .build();
+    }
+
+    /** A random documentation-range-like private address (10.x.y.z). */
+    public static String randomAddress() {
+        ThreadLocalRandom random = ThreadLocalRandom.current();
+        return "10." + random.nextInt(256) + "." + random.nextInt(256) + "." + random.nextInt(1, 255);
     }
 
     /** A new person each call: unique email and Ugandan phone, typed the way people type them. */
@@ -83,6 +99,30 @@ public final class IdentityTestClient {
     public ResponseEntity<JsonNode> changePassword(String accessToken, String current, String next) {
         return post("/api/v1/me/password", accessToken, """
                 {"currentPassword":"%s","newPassword":"%s"}""".formatted(current, next));
+    }
+
+    public ResponseEntity<JsonNode> get(String path, String accessToken) {
+        return http.get()
+                .uri(path)
+                .headers(headers -> {
+                    if (accessToken != null) {
+                        headers.setBearerAuth(accessToken);
+                    }
+                })
+                .retrieve()
+                .toEntity(JsonNode.class);
+    }
+
+    public ResponseEntity<JsonNode> delete(String path, String accessToken) {
+        return http.delete()
+                .uri(path)
+                .headers(headers -> {
+                    if (accessToken != null) {
+                        headers.setBearerAuth(accessToken);
+                    }
+                })
+                .retrieve()
+                .toEntity(JsonNode.class);
     }
 
     /** POST JSON; {@code accessToken} may be null for public endpoints. */
