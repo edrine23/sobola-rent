@@ -42,6 +42,14 @@ spring:
     encoding: UTF-8
     fallback-to-system-locale: false
 
+  modulith:
+    events:
+      # Table created by V005; a finished publication is deleted (failed ones stay and are retried).
+      completion-mode: delete
+      jdbc:
+        schema-initialization:
+          enabled: false
+
   lifecycle:
     timeout-per-shutdown-phase: 30s
 
@@ -60,6 +68,11 @@ management:
       show-details: never
 
 app:
+  platform:
+    jobs:
+      # Spring cron (second minute hour day month weekday), UTC. "-" turns a job off.
+      idempotency-cleanup-cron: "0 7 * * * *"
+      event-resubmission-cron: "0 */5 * * * *"
   time:
     business-zone: Africa/Kampala
   web:
