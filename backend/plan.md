@@ -67,7 +67,7 @@ Status: ⬜ not started · 🟨 in progress · ✅ done
 | # | Milestone | Module(s) | Status | Postman |
 |---|---|---|---|---|
 | M0 | Repository, tooling and CI | all | ✅ | `M00-platform` |
-| M1 | Platform foundation | platform | ⬜ | `M01-platform` |
+| M1 | Platform foundation | platform | 🟨 | `M01-platform` |
 | M2 | Security skeleton | platform.security | ⬜ | (in `M03`) |
 | M3 | Identity A: accounts and sessions | identity | ⬜ | `M03-identity` |
 | M4 | Notifications | notifications | ⬜ | `M04-notifications` |
@@ -110,16 +110,16 @@ a Postman collection, and this file updated. Large milestones may ship as severa
 - [x] GitHub settings: branch protection on `main` and `dev` (require CI, PR checks and CodeQL), squash-only merges, a `production` environment with a required reviewer
 - [x] First green CI run (2026-12-11; the Testcontainers test also passed locally with Docker on 2026-12-12)
 
-### M1: Platform foundation ⬜
+### M1: Platform foundation 🟨
 **Goal:** the shared building blocks every module uses.
 **OLD:** `infrastructure/{error,web,time,support,audit,settings,validation,persistence,idempotency,ratelimit,scheduling}`, `V1__bootstrap.sql`, `V2__settings.sql`, `V3__audit_log.sql`
-- [ ] `platform.error`:
+- [x] `platform.error`:
   - `ApiException` hierarchy, `ErrorCode` and `CommonErrorCode`
   - `GlobalExceptionHandler` returning RFC 9457 `ProblemDetail` with `code` and `traceId`
   - SQLSTATE 23505/23503 mapped to 409 `DATA_CONFLICT`
-- [ ] `platform.web`: `RequestIdFilter`, `PageResponse`, CORS properties
-- [ ] `platform.time`: `BusinessClock` (Africa/Kampala), testable `MutableClock` for tests
-- [ ] `platform.support`: `UuidV7`, `TokenHasher`, `AesGcmCipher`, `SequenceGenerator`, `AdvisoryLocks`
+- [x] `platform.web`: `RequestIdFilter`, `PageResponse`, CORS properties
+- [x] `platform.time`: `BusinessClock` (Africa/Kampala), testable `MutableClock` for tests
+- [x] `platform.support`: `UuidV7`, `TokenHasher`, `AesGcmCipher`, `SequenceGenerator`, `AdvisoryLocks`
 - [ ] `platform.audit`: `AuditTrail` (MANDATORY transaction, redaction), append-only trigger
 - [ ] `platform.settings`: typed `SettingDefinition`s with DB overrides, Caffeine cache
 - [ ] `platform.validation`: `@ValidUgandaPhone`, `@ValidNin` (the NIN rule is provisional), `@StrongPassword`, `@MinimumAge`, `common-passwords.txt`
@@ -128,15 +128,15 @@ a Postman collection, and this file updated. Large milestones may ship as severa
 - [ ] Modulith event publication registry (JDBC) and its migration
 - [ ] Message bundles: `messages_en.properties` wired through `MessageSource`
 - [ ] Migrations:
-  - `V001__platform_bootstrap.sql`: extensions; grants from migrator to app
+  - [x] `V001__platform_bootstrap.sql`: app role locked out of Flyway history; `set_updated_at()` and `reject_modification()` trigger functions (no extensions: none needed yet)
   - `V002__platform_settings.sql`
   - `V003__platform_audit_log.sql`
   - `V004__platform_idempotency.sql`
   - `V005__platform_event_publication.sql`
   - `V006__platform_shedlock.sql`
 - [ ] Tests:
-  - error contract (each exception maps to the right status, code and traceId)
-  - UUIDv7 ordering
+  - [x] error contract (each exception maps to the right status, code and traceId)
+  - [x] UUIDv7 ordering
   - settings override
   - audit is append-only
   - idempotent replay
@@ -421,3 +421,4 @@ a Postman collection, and this file updated. Large milestones may ship as severa
 |---|---|
 | 2026-12-11 | Plan created from the old repo. Notifications (M4) moved ahead of Identity B (M5), because verification codes and password recovery must send messages. |
 | 2026-12-12 | M0 done. `dev` is the default branch. Rulesets `protect-main` and `protect-dev` require a PR (squash only), Backend CI, PR checks, Dependency review and CodeQL. Backend CI now runs on every PR and push (no path filter), so the required checks always report. |
+| 2026-12-12 | M1 split into three PRs: A (error, web, time, support, V001), B (audit, settings, validation, messages), C (idempotency, rate limit, scheduling, event registry, Postman). Decisions: Ugandan mobile numbers only for now; NIST password rules kept; minimum age 18; idempotency records kept 24 h; audit kept indefinitely; Caffeine for in-memory caching and rate limits, behind interfaces so Redis can replace them when the app runs on more than one server. Security errors raised in filters now use the problem format. |
