@@ -68,6 +68,12 @@ management:
       show-details: never
 
 app:
+  identity:
+    # How long a just-rotated refresh token still works (retries, two tabs). Later reuse ends the session.
+    refresh-reuse-grace: 30s
+    # Addresses at these domains cannot sign up; staff accounts are created by an admin.
+    staff-email-domains: sobolarent.com
+    # The first super admin comes from APP_IDENTITY_BOOTSTRAP_ADMIN_* (see .env.example).
   security:
     jwt:
       issuer: sobola-rent

@@ -14,11 +14,13 @@ import org.springframework.web.context.request.ServletRequestAttributes;
  * <p>The IP is the servlet's remote address. Behind the reverse proxy, the prod profile makes
  * Tomcat take it from {@code X-Forwarded-For}, for trusted proxies only.
  */
-record RequestMetadata(String ipAddress, String userAgent, String clientPlatform, String appVersion, String traceId) {
+public record RequestMetadata(
+        String ipAddress, String userAgent, String clientPlatform, String appVersion, String traceId) {
 
     private static final int MAX_USER_AGENT = 255;
 
-    static RequestMetadata current() {
+    /** The current request's metadata; every field is null outside an HTTP request. */
+    public static RequestMetadata current() {
         String traceId = TraceId.current();
         String platform = MDC.get(RequestIdFilter.MDC_CLIENT_PLATFORM);
         String appVersion = MDC.get(RequestIdFilter.MDC_APP_VERSION);
