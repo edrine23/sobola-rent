@@ -69,7 +69,7 @@ Status: ⬜ not started · 🟨 in progress · ✅ done
 | M0 | Repository, tooling and CI | all | ✅ | `M00-platform` |
 | M1 | Platform foundation | platform | ✅ | `M01-platform` |
 | M2 | Security skeleton | platform.security | ✅ | (in `M03`) |
-| M3 | Identity A: accounts and sessions | identity | ⬜ | `M03-identity` |
+| M3 | Identity A: accounts and sessions | identity | 🟨 | `M03-identity` |
 | M4 | Notifications | notifications | ⬜ | `M04-notifications` |
 | M5 | Identity B: verification, recovery, staff | identity | ⬜ | `M05-identity-staff` |
 | M6 | Files | files | ⬜ | `M06-files` |
@@ -154,7 +154,7 @@ a Postman collection, and this file updated. Large milestones may ship as severa
 - [x] Tests: missing or invalid or expired token gives 401 `UNAUTHENTICATED`; a missing permission gives 403; the verifier fails on an unannotated endpoint
 - **Postman:** covered in `M03` (needs login)
 
-### M3: Identity A: accounts and sessions ⬜
+### M3: Identity A: accounts and sessions 🟨
 **Goal:** members can sign up, sign in and manage their sessions. Old slices 2a and 2b, plus the `MEMBER`/Sobola ID change.
 **OLD:** `feature/identity/**` (`RegisterUser`, `LoginUser`, refresh token families, `LoginThrottle`), `V4`–`V6`, `docs/features/identity.md`
 - Endpoints:
@@ -175,7 +175,7 @@ a Postman collection, and this file updated. Large milestones may ship as severa
   - Lockout after 5 failures in 15 min, with a doubling lock; per-IP rate limits.
   - Passwords follow the policy and the common-password list.
 - [ ] Domain, use cases and web; migrations `V0xx__identity_*`
-- [ ] Bootstrap super admin (forced password change)
+- [x] Bootstrap super admin (forced password change)
 - [ ] Integration tests, ported from the old `Identity*IntegrationTest`
 - **Postman `M03-identity`:** Auth (register, login member, login staff, refresh, logout), Me, error cases (401, 409 duplicate, 422 weak password, 423/429 lockout)
 
@@ -425,3 +425,4 @@ a Postman collection, and this file updated. Large milestones may ship as severa
 | 2026-12-12 | M1 part B. Phone rule: only Ugandan mobiles (`07x`); the old rule also allowed `039` fixed lines, which cannot receive SMS, so they were dropped. English text lives in `messages.properties` (the default for every language) instead of `messages_en.properties`, so a missing translation always falls back to English. Settings cache behind `SettingOverrideCache` (Caffeine now, 60-second expiry). |
 | 2026-12-12 | M1 done (part C). Module events: finished publications are deleted (`completion-mode: delete`); incomplete ones are retried every 5 minutes after 5 minutes, so listeners must cope with running twice. `idempotency_key.user_id` gets its foreign key in M3, when `users` exists. Rate limiter behind `RateLimiter` (Bucket4j in memory now). |
 | 2026-12-12 | M2 done in one PR. HS256 with key rotation, 15-minute access tokens, user snapshot cached 60 s, start-up refusal on an unprotected endpoint. `AuthenticatedUser` carries `staffLevel`; the hierarchy rule is the pure `StaffHierarchy` helper (identity reads levels fresh from the database in M3). The old snapshot's email, phone and identity-verified flags are left for the milestones that need them. Error codes `PASSWORD_CHANGE_REQUIRED`, `CANNOT_ACT_ON_OWN_ACCOUNT` and `TARGET_NOT_BELOW_YOUR_LEVEL` are platform codes. Spec: `docs/features/security.md`. |
+| 2026-12-12 | M3 split into two PRs: A (sign-up, sign-in, refresh, sign-out, `/me`, password change, Sobola ID, bootstrap admin, `V007`) and B (lockout, per-IP limits, sessions list, log out everywhere, session cap). Decisions: email and phone both required at sign-up; web refresh token as an HttpOnly cookie now; old lockout and limit numbers kept. **Session lifetimes shortened** (the old 30-day sliding session was too long): members 7 days unused / 30 days at most, staff 12 hours unused / 7 days at most, all runtime settings. Tables use singular names (`user_account`, `credential`, `role`, `refresh_token`); `user` is reserved in Postgres. `PasswordEncoder` lives in identity. `RequestMetadata` (platform.audit) is now public so sessions can record the device. `idempotency_key.user_id` gets its foreign key in M3 B. |

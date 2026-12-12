@@ -1,0 +1,138 @@
+package com.sobolarent.identity;
+
+import java.util.List;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.atomic.AtomicLong;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.client.RestClient;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/** Small HTTP helpers so the identity tests read like the flows they check. */
+public final class IdentityTestClient {
+
+    public static final String PASSWORD = "purple-tractor-eats-mangoes";
+
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+
+    private final RestClient http;
+
+    public IdentityTestClient(int port) {
+        this.http = RestClient.builder()
+                .baseUrl("http://localhost:" + port)
+                .defaultStatusHandler(HttpStatusCode::isError, (request, response) -> {})
+                .build();
+    }
+
+    /** A new person each call: unique email and Ugandan phone, typed the way people type them. */
+    public record Person(String firstName, String lastName, String email, String phone) {
+
+        /** One counter per test JVM, so two people never share a number. */
+        private static final AtomicLong NEXT_PHONE =
+                new AtomicLong(ThreadLocalRandom.current().nextLong(50_000_000L));
+
+        public static Person random() {
+            long suffix = ThreadLocalRandom.current().nextLong(1_000_000_000L, 9_999_999_999L);
+            return new Person(
+                    "Jane",
+                    "Akello",
+                    "jane." + suffix + "@example.com",
+                    "07" + String.format("%08d", NEXT_PHONE.getAndIncrement() % 100_000_000L));
+        }
+    }
+
+    public ResponseEntity<JsonNode> register(Person person, String password) {
+        return post("/api/v1/auth/register", null, """
+                {"firstName":"%s","lastName":"%s","email":"%s","phone":"%s","password":"%s"}""".formatted(
+                        person.firstName(), person.lastName(), person.email(), person.phone(), password));
+    }
+
+    /** Signs a new person up and returns the session. */
+    public JsonNode registered(Person person) {
+        ResponseEntity<JsonNode> response = register(person, PASSWORD);
+        if (response.getStatusCode().value() != 201) {
+            throw new IllegalStateException("Sign-up failed: " + response.getBody());
+        }
+        return response.getBody();
+    }
+
+    public ResponseEntity<JsonNode> login(String identifier, String password) {
+        return post("/api/v1/auth/login", null, """
+                {"identifier":"%s","password":"%s"}""".formatted(identifier, password));
+    }
+
+    public ResponseEntity<JsonNode> refresh(String refreshToken) {
+        return post("/api/v1/auth/refresh", null, "{\"refreshToken\":\"%s\"}".formatted(refreshToken));
+    }
+
+    public ResponseEntity<JsonNode> logout(String refreshToken) {
+        return post("/api/v1/auth/logout", null, "{\"refreshToken\":\"%s\"}".formatted(refreshToken));
+    }
+
+    public ResponseEntity<JsonNode> me(String accessToken) {
+        return http.get()
+                .uri("/api/v1/me")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
+                .retrieve()
+                .toEntity(JsonNode.class);
+    }
+
+    public ResponseEntity<JsonNode> changePassword(String accessToken, String current, String next) {
+        return post("/api/v1/me/password", accessToken, """
+                {"currentPassword":"%s","newPassword":"%s"}""".formatted(current, next));
+    }
+
+    /** POST JSON; {@code accessToken} may be null for public endpoints. */
+    public ResponseEntity<JsonNode> post(String path, String accessToken, String json) {
+        return http.post()
+                .uri(path)
+                .contentType(MediaType.APPLICATION_JSON)
+                .headers(headers -> {
+                    if (accessToken != null) {
+                        headers.setBearerAuth(accessToken);
+                    }
+                })
+                .body(json)
+                .retrieve()
+                .toEntity(JsonNode.class);
+    }
+
+    /** A web-app call: the platform header, our origin (or none), and the refresh cookie (or none). */
+    public ResponseEntity<JsonNode> webPost(String path, String origin, String cookie, String json) {
+        ResponseEntity<String> raw = http.post()
+                .uri(path)
+                .contentType(MediaType.APPLICATION_JSON)
+                .header("X-Client-Platform", "WEB")
+                .headers(headers -> {
+                    if (origin != null) {
+                        headers.set(HttpHeaders.ORIGIN, origin);
+                    }
+                    if (cookie != null) {
+                        headers.set(HttpHeaders.COOKIE, cookie);
+                    }
+                })
+                .body(json == null ? "" : json)
+                .retrieve()
+                .toEntity(String.class);
+        // CORS refusals have a plain-text body; everything else is JSON.
+        JsonNode body = raw.getBody() == null || !raw.getBody().startsWith("{") ? null : JSON.readTree(raw.getBody());
+        return new ResponseEntity<>(body, raw.getHeaders(), raw.getStatusCode());
+    }
+
+    /** The {@code name=value} part of the refresh cookie set by a response, or null. */
+    public static String refreshCookie(ResponseEntity<?> response) {
+        List<String> cookies = response.getHeaders().getOrEmpty(HttpHeaders.SET_COOKIE);
+        return cookies.stream()
+                .filter(c -> c.startsWith("__Secure-sobola_rt="))
+                .map(c -> c.substring(0, c.indexOf(';')))
+                .findFirst()
+                .orElse(null);
+    }
+
+    public static String text(ResponseEntity<JsonNode> response, String field) {
+        return response.getBody().path(field).asString();
+    }
+}

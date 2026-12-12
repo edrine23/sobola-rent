@@ -1,0 +1,931 @@
+{
+  "info": {
+    "_postman_id": "9c2d4e6f-0a1b-4c3d-8e5f-6a7b8c9d0e03",
+    "name": "M03 Identity",
+    "description": "Milestone M3: sign-up, sign-in, refresh, sign-out, the profile and password change. Run the whole collection top to bottom: 'Register member' signs up a new random member each run and saves its tokens, so no login details are needed. Optional: set staffLogin/staffPassword to the bootstrap super admin to run 'Login staff'. Import with sobola-rent.local.postman_environment.json and select that environment. Start the app with `docker compose up -d` then `./mvnw spring-boot:run -Dspring-boot.run.profiles=dev` in backend/.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{accessToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-000000000001",
+          "name": "Register member",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "register"
+              ]
+            },
+            "description": "Signs up a NEW member each run (random email and phone, saved for the next requests) and signs them in. Answers 201 with a session; mobile apps get the refresh token in the body.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"{{memberFirstName}}\",\n  \"lastName\": \"Akello\",\n  \"email\": \"{{memberEmail}}\",\n  \"phone\": \"{{memberPhone}}\",\n  \"password\": \"{{memberPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const n = Math.floor(Math.random() * 1e8).toString().padStart(8, '0');",
+                  "pm.environment.set('memberFirstName', 'Jane');",
+                  "pm.environment.set('memberEmail', 'jane.' + n + '@example.com');",
+                  "pm.environment.set('memberPhone', '07' + n);",
+                  "pm.environment.set('memberPassword', 'purple-tractor-eats-mangoes');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.test('has an access token', () => pm.expect(body.accessToken).to.be.a('string'));",
+                  "pm.environment.set('accessToken', body.accessToken);",
+                  "pm.environment.set('refreshToken', body.refreshToken);",
+                  "pm.environment.set('userId', body.user.id);",
+                  "pm.test('is a MEMBER', () => pm.expect(body.user.roles).to.eql(['MEMBER']));",
+                  "pm.test('has a Sobola ID', () => pm.expect(body.user.sobolaId).to.match(/^SBL-[0-9A-Z]{4}-[0-9A-Z]{4}$/));",
+                  "pm.test('phone stored as +256', () => pm.expect(body.user.phone).to.match(/^\\+2567/));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-000000000002",
+          "name": "Register (409 email taken)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "register"
+              ]
+            },
+            "description": "The same email again, typed in another case would also clash.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"{{memberFirstName}}\",\n  \"lastName\": \"Akello\",\n  \"email\": \"{{memberEmail}}\",\n  \"phone\": \"0700000000\",\n  \"password\": \"{{memberPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('409 EMAIL_ALREADY_REGISTERED', () => pm.response.to.have.status(409));",
+                  "pm.test('code is EMAIL_ALREADY_REGISTERED', () => pm.expect(pm.response.json().code).to.eql('EMAIL_ALREADY_REGISTERED'));",
+                  "pm.test('has a traceId', () => pm.expect(pm.response.json().traceId).to.be.a('string'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-000000000003",
+          "name": "Register (400 weak password)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "register"
+              ]
+            },
+            "description": "Too short and on the common-password list: every broken rule is listed under errors[].",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"Sam\",\n  \"lastName\": \"Okello\",\n  \"email\": \"sam.okello@example.com\",\n  \"phone\": \"0700000001\",\n  \"password\": \"password\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 VALIDATION_FAILED', () => pm.response.to.have.status(400));",
+                  "pm.test('code is VALIDATION_FAILED', () => pm.expect(pm.response.json().code).to.eql('VALIDATION_FAILED'));",
+                  "pm.test('has a traceId', () => pm.expect(pm.response.json().traceId).to.be.a('string'));",
+                  "pm.test('names the password field', () => pm.expect(pm.response.json().errors.map(e => e.field)).to.include('password'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-000000000004",
+          "name": "Register (422 password contains own name)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "register"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"Sam\",\n  \"lastName\": \"Okello\",\n  \"email\": \"sam.okello@example.com\",\n  \"phone\": \"0700000001\",\n  \"password\": \"okello-loves-matooke\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('422 PASSWORD_TOO_PERSONAL', () => pm.response.to.have.status(422));",
+                  "pm.test('code is PASSWORD_TOO_PERSONAL', () => pm.expect(pm.response.json().code).to.eql('PASSWORD_TOO_PERSONAL'));",
+                  "pm.test('has a traceId', () => pm.expect(pm.response.json().traceId).to.be.a('string'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-000000000005",
+          "name": "Register (422 staff address)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "register"
+              ]
+            },
+            "description": "Staff accounts are created by an admin (M5), never by sign-up.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"Ann\",\n  \"lastName\": \"Namuli\",\n  \"email\": \"ann.namuli@sobolarent.com\",\n  \"phone\": \"0700000002\",\n  \"password\": \"purple-tractor-eats-mangoes\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('422 STAFF_EMAIL_NOT_ALLOWED', () => pm.response.to.have.status(422));",
+                  "pm.test('code is STAFF_EMAIL_NOT_ALLOWED', () => pm.expect(pm.response.json().code).to.eql('STAFF_EMAIL_NOT_ALLOWED'));",
+                  "pm.test('has a traceId', () => pm.expect(pm.response.json().traceId).to.be.a('string'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-000000000006",
+          "name": "Login member (email)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"{{memberEmail}}\",\n  \"password\": \"{{memberPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('has an access token', () => pm.expect(body.accessToken).to.be.a('string'));",
+                  "pm.environment.set('accessToken', body.accessToken);",
+                  "pm.environment.set('refreshToken', body.refreshToken);",
+                  "pm.environment.set('userId', body.user.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-000000000007",
+          "name": "Login member (phone, local format)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Phones work in any common spelling: 0772..., +256772..., +256 772 ...",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"{{memberPhone}}\",\n  \"password\": \"{{memberPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('has an access token', () => pm.expect(body.accessToken).to.be.a('string'));",
+                  "pm.environment.set('accessToken', body.accessToken);",
+                  "pm.environment.set('refreshToken', body.refreshToken);",
+                  "pm.environment.set('userId', body.user.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-000000000008",
+          "name": "Login (401 wrong password)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "A wrong password and an unknown account get exactly the same answer.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"{{memberEmail}}\",\n  \"password\": \"not-the-right-password\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 AUTH_INVALID_CREDENTIALS', () => pm.response.to.have.status(401));",
+                  "pm.test('code is AUTH_INVALID_CREDENTIALS', () => pm.expect(pm.response.json().code).to.eql('AUTH_INVALID_CREDENTIALS'));",
+                  "pm.test('has a traceId', () => pm.expect(pm.response.json().traceId).to.be.a('string'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-000000000009",
+          "name": "Login staff (super admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Skipped unless staffPassword is set in the environment. Create the first super admin by starting the app once with the APP_IDENTITY_BOOTSTRAP_ADMIN_* variables (see backend/.env.example). Its password must be changed first: /me shows mustChangePassword. Does not replace the member's tokens.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"{{staffLogin}}\",\n  \"password\": \"{{staffPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('staffPassword')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('is a SUPER_ADMIN', () => pm.expect(pm.response.json().user.roles).to.include('SUPER_ADMIN'));",
+                  "pm.environment.set('staffAccessToken', pm.response.json().accessToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-000000000010",
+          "name": "Refresh",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/refresh",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "refresh"
+              ]
+            },
+            "description": "Exchanges the refresh token for a new pair. The old one is accepted for 30 more seconds (retries); used after that, the whole session ends.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.environment.set('previousRefreshToken', pm.environment.get('refreshToken'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('has an access token', () => pm.expect(body.accessToken).to.be.a('string'));",
+                  "pm.environment.set('accessToken', body.accessToken);",
+                  "pm.environment.set('refreshToken', body.refreshToken);",
+                  "pm.environment.set('userId', body.user.id);",
+                  "pm.test('the refresh token rotated', () => pm.expect(body.refreshToken).to.not.eql(pm.environment.get('previousRefreshToken')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-000000000011",
+          "name": "Refresh (401 garbage token)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/refresh",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "refresh"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"not-a-real-token\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 AUTH_REFRESH_TOKEN_INVALID', () => pm.response.to.have.status(401));",
+                  "pm.test('code is AUTH_REFRESH_TOKEN_INVALID', () => pm.expect(pm.response.json().code).to.eql('AUTH_REFRESH_TOKEN_INVALID'));",
+                  "pm.test('has a traceId', () => pm.expect(pm.response.json().traceId).to.be.a('string'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Me",
+      "item": [
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-000000000012",
+          "name": "Me",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const me = pm.response.json();",
+                  "pm.test('is the signed-in member', () => pm.expect(me.id).to.eql(pm.environment.get('userId')));",
+                  "pm.test('no forced password change', () => pm.expect(me.mustChangePassword).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-000000000013",
+          "name": "Me (401 without token)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 UNAUTHENTICATED', () => pm.response.to.have.status(401));",
+                  "pm.test('code is UNAUTHENTICATED', () => pm.expect(pm.response.json().code).to.eql('UNAUTHENTICATED'));",
+                  "pm.test('has a traceId', () => pm.expect(pm.response.json().traceId).to.be.a('string'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-000000000014",
+          "name": "Change password (422 wrong current)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/me/password",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "password"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"currentPassword\": \"not-my-password\",\n  \"newPassword\": \"green-bananas-under-rain\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('422 CURRENT_PASSWORD_INCORRECT', () => pm.response.to.have.status(422));",
+                  "pm.test('code is CURRENT_PASSWORD_INCORRECT', () => pm.expect(pm.response.json().code).to.eql('CURRENT_PASSWORD_INCORRECT'));",
+                  "pm.test('has a traceId', () => pm.expect(pm.response.json().traceId).to.be.a('string'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-000000000015",
+          "name": "Change password",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/me/password",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "password"
+              ]
+            },
+            "description": "Every session ends, and this device gets a NEW session in the answer: clients replace their stored tokens.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"currentPassword\": \"{{memberPassword}}\",\n  \"newPassword\": \"green-bananas-under-rain\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.environment.set('previousRefreshToken', pm.environment.get('refreshToken'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('has an access token', () => pm.expect(body.accessToken).to.be.a('string'));",
+                  "pm.environment.set('accessToken', body.accessToken);",
+                  "pm.environment.set('refreshToken', body.refreshToken);",
+                  "pm.environment.set('userId', body.user.id);",
+                  "pm.environment.set('memberPassword', 'green-bananas-under-rain');"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-000000000016",
+          "name": "Refresh (401 old session ended)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/refresh",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "refresh"
+              ]
+            },
+            "description": "The refresh token from before the password change no longer works.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{previousRefreshToken}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 AUTH_REFRESH_TOKEN_INVALID', () => pm.response.to.have.status(401));",
+                  "pm.test('code is AUTH_REFRESH_TOKEN_INVALID', () => pm.expect(pm.response.json().code).to.eql('AUTH_REFRESH_TOKEN_INVALID'));",
+                  "pm.test('has a traceId', () => pm.expect(pm.response.json().traceId).to.be.a('string'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Sign out",
+      "item": [
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-000000000017",
+          "name": "Logout",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "logout"
+              ]
+            },
+            "description": "Ends this device's session. Safe to repeat. The access token lives on for at most 15 minutes; discard it.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('204 No Content', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-000000000018",
+          "name": "Refresh (401 after logout)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/refresh",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "refresh"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 AUTH_REFRESH_TOKEN_INVALID', () => pm.response.to.have.status(401));",
+                  "pm.test('code is AUTH_REFRESH_TOKEN_INVALID', () => pm.expect(pm.response.json().code).to.eql('AUTH_REFRESH_TOKEN_INVALID'));",
+                  "pm.test('has a traceId', () => pm.expect(pm.response.json().traceId).to.be.a('string'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

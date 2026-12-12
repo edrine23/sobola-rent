@@ -22,6 +22,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -50,7 +51,9 @@ class SecurityIntegrationTest extends AbstractIntegrationTest {
     @TestConfiguration
     static class TestBeans {
 
+        /** Primary: replaces the identity module's real loader for these tests. */
         @Bean
+        @Primary
         AuthenticatedUserLoader testUsers() {
             return id -> Optional.ofNullable(USERS.get(id));
         }

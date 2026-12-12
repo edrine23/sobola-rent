@@ -12,6 +12,10 @@ logging:
 
 # Jobs are triggered by hand in tests.
 app:
+  web:
+    cors:
+      # The web app's origin in tests (refresh-cookie Origin check).
+      allowed-origins: https://app.example.test
   security:
     jwt:
       keys:
