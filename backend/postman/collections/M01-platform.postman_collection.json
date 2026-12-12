@@ -1,0 +1,340 @@
+{
+  "info": {
+    "_postman_id": "3d1f7a10-2c4b-4e8a-9f61-0b7c5e2a9d01",
+    "name": "M01 Platform",
+    "description": "Milestone M1: the shared platform. No business endpoints yet, so this checks the behaviour every endpoint inherits: health and readiness, the request id, and the RFC 9457 error format (code + traceId). No login needed (Auth comes in M3). Import together with sobola-rent.local.postman_environment.json and select that environment. Start the app with `docker compose up -d` then `./mvnw spring-boot:run -Dspring-boot.run.profiles=dev` in backend/.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{accessToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "Public",
+      "item": [
+        {
+          "id": "6a0c1f52-1d1e-4b51-8f0a-1a2b3c4d5e01",
+          "name": "Health",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{hostUrl}}/actuator/health",
+              "host": [
+                "{{hostUrl}}"
+              ],
+              "path": [
+                "actuator",
+                "health"
+              ]
+            },
+            "description": "The whole app is up, including the database."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('status is UP', () => pm.expect(pm.response.json().status).to.eql('UP'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "6a0c1f52-1d1e-4b51-8f0a-1a2b3c4d5e02",
+          "name": "Liveness",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{hostUrl}}/actuator/health/liveness",
+              "host": [
+                "{{hostUrl}}"
+              ],
+              "path": [
+                "actuator",
+                "health",
+                "liveness"
+              ]
+            },
+            "description": "The process is alive (used to restart a stuck container)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('status is UP', () => pm.expect(pm.response.json().status).to.eql('UP'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "6a0c1f52-1d1e-4b51-8f0a-1a2b3c4d5e03",
+          "name": "Readiness",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{hostUrl}}/actuator/health/readiness",
+              "host": [
+                "{{hostUrl}}"
+              ],
+              "path": [
+                "actuator",
+                "health",
+                "readiness"
+              ]
+            },
+            "description": "The app is ready for traffic (used before sending requests to a new container)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('status is UP', () => pm.expect(pm.response.json().status).to.eql('UP'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Request id",
+      "item": [
+        {
+          "id": "6a0c1f52-1d1e-4b51-8f0a-1a2b3c4d5e04",
+          "name": "Your X-Request-Id is echoed",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Request-Id",
+                "value": "postman-m01-echo-0001"
+              },
+              {
+                "key": "X-Client-Platform",
+                "value": "WEB"
+              },
+              {
+                "key": "X-App-Version",
+                "value": "1.0.0"
+              }
+            ],
+            "url": {
+              "raw": "{{hostUrl}}/actuator/health",
+              "host": [
+                "{{hostUrl}}"
+              ],
+              "path": [
+                "actuator",
+                "health"
+              ]
+            },
+            "description": "Send your own id (8-64 letters, digits, '.', '_' or '-'); it comes back in the response header and is in every log line of this request."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('same X-Request-Id comes back', () => pm.expect(pm.response.headers.get('X-Request-Id')).to.eql('postman-m01-echo-0001'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "6a0c1f52-1d1e-4b51-8f0a-1a2b3c4d5e05",
+          "name": "A malformed X-Request-Id is replaced",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Request-Id",
+                "value": "not ok!"
+              }
+            ],
+            "url": {
+              "raw": "{{hostUrl}}/actuator/health",
+              "host": [
+                "{{hostUrl}}"
+              ],
+              "path": [
+                "actuator",
+                "health"
+              ]
+            },
+            "description": "An id with spaces or other characters is ignored (it would end up in logs); the server makes a UUID instead."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('a fresh UUID comes back', () => pm.expect(pm.response.headers.get('X-Request-Id')).to.match(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "6a0c1f52-1d1e-4b51-8f0a-1a2b3c4d5e06",
+          "name": "No X-Request-Id: one is generated",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{hostUrl}}/actuator/health",
+              "host": [
+                "{{hostUrl}}"
+              ],
+              "path": [
+                "actuator",
+                "health"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('X-Request-Id is set', () => pm.expect(pm.response.headers.get('X-Request-Id')).to.have.length.above(7));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Error format",
+      "item": [
+        {
+          "id": "6a0c1f52-1d1e-4b51-8f0a-1a2b3c4d5e07",
+          "name": "API without a token (401 problem)",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Request-Id",
+                "value": "postman-m01-401-0001"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/anything",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "anything"
+              ]
+            },
+            "description": "Every API path needs a sign-in until M2/M3 add public and member endpoints. The refusal uses the standard problem format with code UNAUTHENTICATED."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401', () => pm.response.to.have.status(401));",
+                  "pm.test('problem+json', () => pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json'));",
+                  "const body = pm.response.json();",
+                  "pm.test('code is UNAUTHENTICATED', () => pm.expect(body.code).to.eql('UNAUTHENTICATED'));",
+                  "pm.test('RFC 9457 fields', () => { pm.expect(body.status).to.eql(401); pm.expect(body.title).to.be.a('string'); pm.expect(body.detail).to.be.a('string'); });",
+                  "pm.test('traceId matches X-Request-Id', () => pm.expect(body.traceId).to.eql(pm.response.headers.get('X-Request-Id')));",
+                  "pm.test('asks for a Bearer token', () => pm.expect(pm.response.headers.get('WWW-Authenticate')).to.eql('Bearer'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "6a0c1f52-1d1e-4b51-8f0a-1a2b3c4d5e08",
+          "name": "Wrong method (405 problem)",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{hostUrl}}/actuator/health",
+              "host": [
+                "{{hostUrl}}"
+              ],
+              "path": [
+                "actuator",
+                "health"
+              ]
+            },
+            "description": "A framework error (method not allowed) gets the same format and a code."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('405', () => pm.response.to.have.status(405));",
+                  "pm.test('problem+json', () => pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json'));",
+                  "const body = pm.response.json();",
+                  "pm.test('code is METHOD_NOT_ALLOWED', () => pm.expect(body.code).to.eql('METHOD_NOT_ALLOWED'));",
+                  "pm.test('RFC 9457 fields', () => { pm.expect(body.status).to.eql(405); pm.expect(body.title).to.be.a('string'); pm.expect(body.detail).to.be.a('string'); });",
+                  "pm.test('traceId matches X-Request-Id', () => pm.expect(body.traceId).to.eql(pm.response.headers.get('X-Request-Id')));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
