@@ -120,25 +120,25 @@ a Postman collection, and this file updated. Large milestones may ship as severa
 - [x] `platform.web`: `RequestIdFilter`, `PageResponse`, CORS properties
 - [x] `platform.time`: `BusinessClock` (Africa/Kampala), testable `MutableClock` for tests
 - [x] `platform.support`: `UuidV7`, `TokenHasher`, `AesGcmCipher`, `SequenceGenerator`, `AdvisoryLocks`
-- [ ] `platform.audit`: `AuditTrail` (MANDATORY transaction, redaction), append-only trigger
-- [ ] `platform.settings`: typed `SettingDefinition`s with DB overrides, Caffeine cache
-- [ ] `platform.validation`: `@ValidUgandaPhone`, `@ValidNin` (the NIN rule is provisional), `@StrongPassword`, `@MinimumAge`, `common-passwords.txt`
+- [x] `platform.audit`: `AuditTrail` (MANDATORY transaction, redaction), append-only trigger
+- [x] `platform.settings`: typed `SettingDefinition`s with DB overrides, Caffeine cache
+- [x] `platform.validation`: `@ValidUgandaPhone`, `@ValidNin` (the NIN rule is provisional), `@StrongPassword`, `@MinimumAge`, `common-passwords.txt`
 - [ ] `platform.idempotency`: `Idempotency-Key` store (24 h), `JdbcClient`
 - [ ] `platform.ratelimit`: bucket4j filter. `platform.scheduling`: ShedLock config
 - [ ] Modulith event publication registry (JDBC) and its migration
-- [ ] Message bundles: `messages_en.properties` wired through `MessageSource`
+- [x] Message bundles: `messages.properties` (English, the default for every language) wired through `MessageSource`; validation messages use it
 - [ ] Migrations:
   - [x] `V001__platform_bootstrap.sql`: app role locked out of Flyway history; `set_updated_at()` and `reject_modification()` trigger functions (no extensions: none needed yet)
-  - `V002__platform_settings.sql`
-  - `V003__platform_audit_log.sql`
+  - [x] `V002__platform_settings.sql`
+  - [x] `V003__platform_audit_log.sql`
   - `V004__platform_idempotency.sql`
   - `V005__platform_event_publication.sql`
   - `V006__platform_shedlock.sql`
 - [ ] Tests:
   - [x] error contract (each exception maps to the right status, code and traceId)
   - [x] UUIDv7 ordering
-  - settings override
-  - audit is append-only
+  - [x] settings override
+  - [x] audit is append-only
   - idempotent replay
 - **Postman `M01-platform`:** health, readiness, the ProblemDetail shape for 404/401, and the `X-Request-Id` echo
 
@@ -422,3 +422,4 @@ a Postman collection, and this file updated. Large milestones may ship as severa
 | 2026-12-11 | Plan created from the old repo. Notifications (M4) moved ahead of Identity B (M5), because verification codes and password recovery must send messages. |
 | 2026-12-12 | M0 done. `dev` is the default branch. Rulesets `protect-main` and `protect-dev` require a PR (squash only), Backend CI, PR checks, Dependency review and CodeQL. Backend CI now runs on every PR and push (no path filter), so the required checks always report. |
 | 2026-12-12 | M1 split into three PRs: A (error, web, time, support, V001), B (audit, settings, validation, messages), C (idempotency, rate limit, scheduling, event registry, Postman). Decisions: Ugandan mobile numbers only for now; NIST password rules kept; minimum age 18; idempotency records kept 24 h; audit kept indefinitely; Caffeine for in-memory caching and rate limits, behind interfaces so Redis can replace them when the app runs on more than one server. Security errors raised in filters now use the problem format. |
+| 2026-12-12 | M1 part B. Phone rule: only Ugandan mobiles (`07x`); the old rule also allowed `039` fixed lines, which cannot receive SMS, so they were dropped. English text lives in `messages.properties` (the default for every language) instead of `messages_en.properties`, so a missing translation always falls back to English. Settings cache behind `SettingOverrideCache` (Caffeine now, 60-second expiry). |

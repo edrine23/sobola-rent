@@ -83,6 +83,12 @@
             <artifactId>spring-modulith-starter-core</artifactId>
         </dependency>
 
+        <!-- In-memory cache (settings now; behind interfaces so Redis can replace it later) -->
+        <dependency>
+            <groupId>com.github.ben-manes.caffeine</groupId>
+            <artifactId>caffeine</artifactId>
+        </dependency>
+
         <!-- Operations -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

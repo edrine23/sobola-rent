@@ -8,7 +8,7 @@ M1 is built in three pull requests. This file grows with each.
 | Part | Packages | Status |
 |---|---|---|
 | A | `error`, `web`, `time`, `support`, migration `V001` | built |
-| B | `audit`, `settings`, `validation`, message bundles | to do |
+| B | `audit`, `settings`, `validation`, message bundles, migrations `V002`, `V003` | built |
 | C | `idempotency`, `ratelimit`, `scheduling`, event publication registry, Postman `M01-platform` | to do |
 
 ## Errors (`platform.error`)
@@ -106,9 +106,60 @@ apps ignore CORS. Exposed headers: `X-Request-Id`, `Retry-After`, `Location`.
 | `SequenceGenerator` + `SequenceSpec` | References like `PAY-2026-000001`. The year is the Kampala year; numbers are unique and increasing, with possible gaps |
 | `AdvisoryLocks` | A named lock held until the transaction ends, for "count, then insert" limits. Must run inside a transaction |
 
-## Database (`V001__platform_bootstrap.sql`)
+## Audit trail (`platform.audit`)
+`AuditTrail.record(actor, action, targetType, targetId, details)` writes one row to `audit_log`
+for every staff action and every read of sensitive data (full NIN, ID photos, payments).
+
+- **Same transaction.** It must run inside the caller's transaction (MANDATORY), so the entry
+  commits or rolls back with the change it describes. Without a transaction it fails at once.
+- **Who and where.** `Actor.user(id)` or `Actor.system()` (jobs). The IP address, user agent,
+  client platform, app version and trace id are added automatically.
+- **Actions** are lower-case dotted codes owned by the module: `user.suspended`, `setting.changed`.
+- **Details** are redacted before they are stored: values under keys that look sensitive
+  (`password`, `token`, `secret`, `apiKey`, `nin`, `nationalId`, ...) become `[REDACTED]`, text is
+  cut at 500 characters, nesting at 4 levels. A safety net only: mask personal data yourself.
+- **Append-only, twice over.** The app role has no UPDATE, DELETE or TRUNCATE permission on
+  `audit_log`, and a trigger refuses them for everyone else, including the owner. Kept
+  indefinitely for now (decided 2026-12-12).
+
+## Settings (`platform.settings`)
+Limits and switches admins can change while the app runs, without a release.
+
+- A module declares each setting as a `SettingDefinition` bean: key (`UPPER_SNAKE_CASE`), type
+  (`integer` with a min and max, `bool`, or `text` with a maximum length), default and description.
+  Two definitions with the same key stop the app from starting.
+- `Settings.get(definition)` returns the admin's override, or the default from code. An
+  override that no longer fits the rules (say, the range shrank) is ignored with a warning.
+- `Settings.set(...)` and `Settings.reset(...)` change it and write `setting.changed` or
+  `setting.reset` to the audit trail with the old and new value. A value outside the rules is a
+  400 `REQUEST_INVALID`. The admin endpoints that call these come in a later milestone.
+- Only overrides are stored (`setting_override`); deleting the row restores the default.
+- Reads are cached for 60 seconds (`SettingOverrideCache`, Caffeine). A change clears this
+  server's cache after its transaction commits. With several servers, the others see the change
+  within 60 seconds; a shared cache (Redis) can then replace the interface.
+- Secrets and deployment values (URLs, keys) are never settings: they are environment variables.
+
+## Input checks (`platform.validation`)
+| Annotation | Rule |
+|---|---|
+| `@ValidUgandaPhone` | A Ugandan mobile: `+2567XXXXXXXX` or `07XXXXXXXX`, spaces and hyphens ignored. Store numbers with `PhoneNumbers.normalizeUganda` (the `+256` form). Fixed lines (`039`, `041`) and foreign numbers are refused |
+| `@ValidNin` | 14 letters and digits, the first two letters, case ignored. **Provisional**: not yet checked against NIRA's specification; the rule lives only in `NationalIds` |
+| `@StrongPassword` | At least 12 characters, at most 72 bytes, at least 4 different characters, not on `security/common-passwords.txt` (also with digits and symbols removed). Each broken rule is its own message. "Not your own name, email or phone" needs the other fields, so use cases call `PasswordPolicy.violations(password, details)` |
+| `@MinimumAge` | Not in the future and at least 18 years ago (configurable per field), on today's Kampala date |
+
+All accept null; add `@NotBlank` or `@NotNull` when the field is required.
+
+## Messages
+Text for users lives in `src/main/resources/messages.properties`, never in Java. It is English and
+the default for every language; translations will be `messages_lg.properties` (Luganda) and
+`messages_sw.properties` (Swahili). Validation messages use it through `{key}` in the annotations.
+
+## Database (`V001` to `V003`)
 - The app role cannot read or change Flyway's migration history.
 - `set_updated_at()`: a trigger function that keeps `updated_at` current.
 - `reject_modification()`: a trigger function that makes a table append-only (UPDATE and DELETE
   are refused). The app role owns nothing, so it cannot drop or disable the trigger.
 - No extensions: the migrator role cannot create them, and nothing needs one yet.
+- `V002`: `setting_override` (key, value, who changed it, timestamps).
+- `V003`: `audit_log`, with indexes by time, actor, target and action, and the append-only triggers
+  and permissions described above.
