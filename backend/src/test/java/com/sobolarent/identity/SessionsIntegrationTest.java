@@ -129,6 +129,25 @@ class SessionsIntegrationTest extends AbstractIntegrationTest {
         assertThat(status(client.refresh(token))).isEqualTo(401);
     }
 
+    @Test
+    void anExpiredAccessTokenStillAttachedDoesNotBlockRefreshOrSignUp() {
+        String refreshToken =
+                client.registered(Person.random()).path("refreshToken").asString();
+        String staleAccessToken = "eyJhbGciOiJIUzI1NiJ9.expired.token";
+
+        ResponseEntity<JsonNode> refreshed = client.post(
+                "/api/v1/auth/refresh", staleAccessToken, "{\"refreshToken\":\"%s\"}".formatted(refreshToken));
+        Person person = Person.random();
+        ResponseEntity<JsonNode> signUp = client.post("/api/v1/auth/register", staleAccessToken, """
+                {"firstName":"%s","lastName":"%s","email":"%s","phone":"%s","password":"%s"}""".formatted(
+                        person.firstName(), person.lastName(), person.email(), person.phone(), PASSWORD));
+
+        assertThat(status(refreshed)).isEqualTo(200);
+        assertThat(status(signUp)).isEqualTo(201);
+        // A protected endpoint still refuses the stale token.
+        assertThat(status(client.me(staleAccessToken))).isEqualTo(401);
+    }
+
     // ----- sign-out -----
 
     @Test
