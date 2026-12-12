@@ -69,7 +69,7 @@ Status: ⬜ not started · 🟨 in progress · ✅ done
 | M0 | Repository, tooling and CI | all | ✅ | `M00-platform` |
 | M1 | Platform foundation | platform | ✅ | `M01-platform` |
 | M2 | Security skeleton | platform.security | ✅ | (in `M03`) |
-| M3 | Identity A: accounts and sessions | identity | 🟨 | `M03-identity` |
+| M3 | Identity A: accounts and sessions | identity | ✅ | `M03-identity` |
 | M4 | Notifications | notifications | ⬜ | `M04-notifications` |
 | M5 | Identity B: verification, recovery, staff | identity | ⬜ | `M05-identity-staff` |
 | M6 | Files | files | ⬜ | `M06-files` |
@@ -154,7 +154,7 @@ a Postman collection, and this file updated. Large milestones may ship as severa
 - [x] Tests: missing or invalid or expired token gives 401 `UNAUTHENTICATED`; a missing permission gives 403; the verifier fails on an unannotated endpoint
 - **Postman:** covered in `M03` (needs login)
 
-### M3: Identity A: accounts and sessions 🟨
+### M3: Identity A: accounts and sessions ✅
 **Goal:** members can sign up, sign in and manage their sessions. Old slices 2a and 2b, plus the `MEMBER`/Sobola ID change.
 **OLD:** `feature/identity/**` (`RegisterUser`, `LoginUser`, refresh token families, `LoginThrottle`), `V4`–`V6`, `docs/features/identity.md`
 - Endpoints:
@@ -174,10 +174,11 @@ a Postman collection, and this file updated. Large milestones may ship as severa
   - At most 10 sessions per user.
   - Lockout after 5 failures in 15 min, with a doubling lock; per-IP rate limits.
   - Passwords follow the policy and the common-password list.
-- [ ] Domain, use cases and web; migrations `V0xx__identity_*`
+- [x] Domain, use cases and web; migrations `V007__identity_accounts`, `V008__identity_protection`
 - [x] Bootstrap super admin (forced password change)
-- [ ] Integration tests, ported from the old `Identity*IntegrationTest`
-- **Postman `M03-identity`:** Auth (register, login member, login staff, refresh, logout), Me, error cases (401, 409 duplicate, 422 weak password, 423/429 lockout)
+- [x] Integration tests, ported from the old `Identity*IntegrationTest`
+- [x] Postman `M03-identity`
+- **Postman `M03-identity`:** Auth (register, login member, login staff, refresh, logout), Me, error cases (401, 409 duplicate, 422 weak password, 429 lockout), Sessions
 
 ### M4: Notifications ⬜
 **Goal:** reliable email and SMS. This is now a module, not infrastructure.
@@ -426,3 +427,4 @@ a Postman collection, and this file updated. Large milestones may ship as severa
 | 2026-12-12 | M1 done (part C). Module events: finished publications are deleted (`completion-mode: delete`); incomplete ones are retried every 5 minutes after 5 minutes, so listeners must cope with running twice. `idempotency_key.user_id` gets its foreign key in M3, when `users` exists. Rate limiter behind `RateLimiter` (Bucket4j in memory now). |
 | 2026-12-12 | M2 done in one PR. HS256 with key rotation, 15-minute access tokens, user snapshot cached 60 s, start-up refusal on an unprotected endpoint. `AuthenticatedUser` carries `staffLevel`; the hierarchy rule is the pure `StaffHierarchy` helper (identity reads levels fresh from the database in M3). The old snapshot's email, phone and identity-verified flags are left for the milestones that need them. Error codes `PASSWORD_CHANGE_REQUIRED`, `CANNOT_ACT_ON_OWN_ACCOUNT` and `TARGET_NOT_BELOW_YOUR_LEVEL` are platform codes. Spec: `docs/features/security.md`. |
 | 2026-12-12 | M3 split into two PRs: A (sign-up, sign-in, refresh, sign-out, `/me`, password change, Sobola ID, bootstrap admin, `V007`) and B (lockout, per-IP limits, sessions list, log out everywhere, session cap). Decisions: email and phone both required at sign-up; web refresh token as an HttpOnly cookie now; old lockout and limit numbers kept. **Session lifetimes shortened** (the old 30-day sliding session was too long): members 7 days unused / 30 days at most, staff 12 hours unused / 7 days at most, all runtime settings. Tables use singular names (`user_account`, `credential`, `role`, `refresh_token`); `user` is reserved in Postgres. `PasswordEncoder` lives in identity. `RequestMetadata` (platform.audit) is now public so sessions can record the device. `idempotency_key.user_id` gets its foreign key in M3 B. |
+| 2026-12-12 | M3 done with part B (`V008__identity_protection`): wrong-password lockout per typed email/phone (unknown ones lock the same way; also the current-password check of a signed-in user), answered 429 `AUTH_TOO_MANY_ATTEMPTS` with Retry-After (the plan's "423" became 429, one status for every "wait and retry"); per-IP limits on register, login and refresh; `GET/DELETE /me/sessions`; 10-session cap (least recently used is signed out). All limits are runtime settings. `idempotency_key.user_id` now has its foreign key. Tests run with `forward-headers-strategy: native` and give each client its own address, like production behind Caddy. Also fixed in part A: public endpoints ignore a stale `Authorization` header. |
