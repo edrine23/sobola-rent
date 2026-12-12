@@ -19,6 +19,12 @@ public enum CommonErrorCode implements ErrorCode {
     /** Someone else changed the record first (optimistic locking): reload and try again. */
     CONCURRENT_UPDATE,
     BUSINESS_RULE_VIOLATION,
+    /** A password change is required (a temporary password): change it, then retry. */
+    PASSWORD_CHANGE_REQUIRED,
+    /** Staff actions apply to other accounts, never your own. */
+    CANNOT_ACT_ON_OWN_ACCOUNT,
+    /** Staff may only act on accounts strictly below their own level. */
+    TARGET_NOT_BELOW_YOUR_LEVEL,
     RATE_LIMITED,
     /** This operation needs an {@code Idempotency-Key} header. */
     IDEMPOTENCY_KEY_REQUIRED,
