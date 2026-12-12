@@ -1,6 +1,7 @@
 # Backend continuous integration and image delivery.
 #
-#   every PR into dev/main and every push to them (only when backend/ or this file changed):
+#   every PR into dev/main and every push to them (always, so the required checks are never
+#   missing on a PR that does not touch backend/):
 #     verify   Spotless format check, build, unit + Modulith + ArchUnit + Testcontainers tests,
 #              JaCoCo coverage report, Modulith module docs
 #     postman  every Postman collection/environment is valid JSON in the agreed shape; warns when
@@ -18,10 +19,8 @@ name: Backend CI
 on:
   pull_request:
     branches: [dev, main]
-    paths: ['backend/**', '.github/workflows/backend-ci.yml']
   push:
     branches: [dev, main]
-    paths: ['backend/**', '.github/workflows/backend-ci.yml']
   workflow_dispatch:
 
 permissions:
