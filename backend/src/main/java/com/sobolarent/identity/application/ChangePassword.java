@@ -68,7 +68,7 @@ public class ChangePassword {
         User user = users.findById(me).orElseThrow();
         Credential credential = credentials.findById(me).orElseThrow();
         // bcrypt work, before the transaction opens
-        passwordChecks.requireCurrentPassword(command.currentPassword(), credential.getPasswordHash());
+        passwordChecks.requireCurrentPassword(me, command.currentPassword(), credential.getPasswordHash());
         String newHash = passwordChecks.hashNewPassword(user, command.newPassword(), credential.getPasswordHash());
         return transaction.execute(status -> {
             Instant now = clock.now();

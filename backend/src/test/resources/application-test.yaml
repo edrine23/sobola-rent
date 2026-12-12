@@ -1,3 +1,8 @@
+server:
+  # Like production behind Caddy: the client address comes from X-Forwarded-For (tests give each
+  # client its own address so the per-IP limits do not count the whole suite as one caller).
+  forward-headers-strategy: native
+
 spring:
   datasource:
     hikari:

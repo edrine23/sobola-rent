@@ -14,6 +14,8 @@ import com.sobolarent.platform.support.UuidV7;
 import com.sobolarent.platform.time.BusinessClock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
@@ -46,7 +48,25 @@ class SessionIssuer {
     @Transactional(propagation = Propagation.MANDATORY)
     Session start(User user) {
         Instant now = clock.now();
-        return issue(user, UUID.randomUUID(), now, now);
+        Session session = issue(user, UUID.randomUUID(), now, now);
+        enforceSessionLimit(user.getId(), now);
+        return session;
+    }
+
+    /**
+     * At most N live sessions per account: a new sign-in beyond that ends the least recently used
+     * ones. Bounds the damage of a leaked password used to farm sessions, and the table's size.
+     */
+    private void enforceSessionLimit(UUID userId, Instant now) {
+        Map<UUID, Instant> lastActive = new HashMap<>();
+        for (RefreshToken token : refreshTokens.findLiveByUser(userId, now)) {
+            lastActive.merge(token.getFamilyId(), token.getIssuedAt(), (a, b) -> a.isAfter(b) ? a : b);
+        }
+        int excess = lastActive.size() - settings.get(IdentitySettings.MAX_SESSIONS_PER_USER);
+        lastActive.entrySet().stream()
+                .sorted(Map.Entry.comparingByValue())
+                .limit(Math.max(excess, 0))
+                .forEach(oldest -> end(oldest.getKey(), RefreshToken.RevokedReason.SESSION_LIMIT));
     }
 
     /** A refresh: the next token of the same family, which keeps its original start. */

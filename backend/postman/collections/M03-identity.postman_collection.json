@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "9c2d4e6f-0a1b-4c3d-8e5f-6a7b8c9d0e03",
     "name": "M03 Identity",
-    "description": "Milestone M3: sign-up, sign-in, refresh, sign-out, the profile and password change. Run the whole collection top to bottom: 'Register member' signs up a new random member each run and saves its tokens, so no login details are needed. Optional: set staffLogin/staffPassword to the bootstrap super admin to run 'Login staff'. Import with sobola-rent.local.postman_environment.json and select that environment. Start the app with `docker compose up -d` then `./mvnw spring-boot:run -Dspring-boot.run.profiles=dev` in backend/.",
+    "description": "Milestone M3: sign-up, sign-in, refresh, sign-out, the profile, password change, wrong-password lockout and my sessions. Run the whole collection top to bottom: 'Register member' signs up a new random member each run and saves its tokens, so no login details are needed. Optional: set staffLogin/staffPassword to the bootstrap super admin to run 'Login staff'. One address may sign up 30 times an hour, so after about six full runs in an hour the sign-up requests answer 429 RATE_LIMITED: wait, or restart the app (the limits are kept in memory). Import with sobola-rent.local.postman_environment.json and select that environment. Start the app with `docker compose up -d` then `./mvnw spring-boot:run -Dspring-boot.run.profiles=dev` in backend/.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -602,6 +602,68 @@
               }
             }
           ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-000000000101",
+          "name": "Login (429 locked after 5 wrong passwords)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "The pre-request script sends 5 wrong passwords for a made-up address, so this 6th try is refused for 15 minutes. Unknown addresses lock exactly like real ones, so a lockout reveals nothing. Each run uses a new address.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"{{lockedEmail}}\",\n  \"password\": \"not-the-right-password\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const email = 'locked.' + Date.now() + '@example.com';",
+                  "pm.environment.set('lockedEmail', email);",
+                  "const attempt = (left) => { if (left === 0) return; pm.sendRequest({ url: pm.variables.replaceIn('{{baseUrl}}/auth/login'), method: 'POST', header: { 'Content-Type': 'application/json' }, body: { mode: 'raw', raw: JSON.stringify({ identifier: email, password: 'not-the-right-password' }) } }, () => attempt(left - 1)); };",
+                  "attempt(5);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('429 AUTH_TOO_MANY_ATTEMPTS', () => pm.response.to.have.status(429));",
+                  "pm.test('code is AUTH_TOO_MANY_ATTEMPTS', () => pm.expect(pm.response.json().code).to.eql('AUTH_TOO_MANY_ATTEMPTS'));",
+                  "pm.test('has a traceId', () => pm.expect(pm.response.json().traceId).to.be.a('string'));",
+                  "pm.test('says when to retry', () => pm.expect(pm.response.headers.get('Retry-After')).to.be.ok);"
+                ]
+              }
+            }
+          ]
         }
       ]
     },
@@ -828,6 +890,112 @@
       ]
     },
     {
+      "name": "Sessions",
+      "item": [
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-000000000102",
+          "name": "My sessions",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/me/sessions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "sessions"
+              ]
+            },
+            "description": "Every signed-in device, most recently used first. The id is what 'End a session' takes."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const list = pm.response.json();",
+                  "pm.test('at least this device', () => pm.expect(list.length).to.be.at.least(1));",
+                  "pm.test('has start and expiry', () => { pm.expect(list[0].startedAt).to.be.a('string'); pm.expect(list[0].expiresAt).to.be.a('string'); });",
+                  "pm.environment.set('sessionId', list[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-000000000103",
+          "name": "End a session (404 unknown)",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/me/sessions/00000000-0000-7000-8000-000000000000",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "sessions",
+                "00000000-0000-7000-8000-000000000000"
+              ]
+            },
+            "description": "Another person's session id gets the same answer, so ids cannot be probed. A real id from 'My sessions' answers 204 and signs that device out."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404 SESSION_NOT_FOUND', () => pm.response.to.have.status(404));",
+                  "pm.test('code is SESSION_NOT_FOUND', () => pm.expect(pm.response.json().code).to.eql('SESSION_NOT_FOUND'));",
+                  "pm.test('has a traceId', () => pm.expect(pm.response.json().traceId).to.be.a('string'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-000000000104",
+          "name": "My sessions (401 without token)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/me/sessions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "sessions"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 UNAUTHENTICATED', () => pm.response.to.have.status(401));",
+                  "pm.test('code is UNAUTHENTICATED', () => pm.expect(pm.response.json().code).to.eql('UNAUTHENTICATED'));",
+                  "pm.test('has a traceId', () => pm.expect(pm.response.json().traceId).to.be.a('string'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
       "name": "Sign out",
       "item": [
         {
@@ -920,6 +1088,36 @@
                   "pm.test('401 AUTH_REFRESH_TOKEN_INVALID', () => pm.response.to.have.status(401));",
                   "pm.test('code is AUTH_REFRESH_TOKEN_INVALID', () => pm.expect(pm.response.json().code).to.eql('AUTH_REFRESH_TOKEN_INVALID'));",
                   "pm.test('has a traceId', () => pm.expect(pm.response.json().traceId).to.be.a('string'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-000000000105",
+          "name": "Log out everywhere",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/me/sessions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "sessions"
+              ]
+            },
+            "description": "Ends every session of the account, this one included, and stops its live access tokens. Sign in again afterwards."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('204 No Content', () => pm.response.to.have.status(204));"
                 ]
               }
             }
