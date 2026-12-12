@@ -8,10 +8,13 @@ import org.springframework.boot.security.autoconfigure.actuate.web.servlet.Endpo
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
+import org.springframework.http.server.PathContainer;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver;
+import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
@@ -79,10 +82,29 @@ class SecurityConfig {
                             });
                     auth.anyRequest().authenticated();
                 })
-                .oauth2ResourceServer(server -> server.jwt(jwt -> jwt.jwtAuthenticationConverter(tokenConverter))
+                .oauth2ResourceServer(server -> server.bearerTokenResolver(ignoringPublicEndpoints(publicEndpoints))
+                        .jwt(jwt -> jwt.jwtAuthenticationConverter(tokenConverter))
                         .authenticationEntryPoint(errors)
                         .accessDeniedHandler(errors))
                 .build();
+    }
+
+    /**
+     * Public endpoints never look at the {@code Authorization} header. Otherwise an expired access
+     * token still attached by an app (or Postman) would turn sign-up, sign-in and, worst of all,
+     * refresh into a 401, and the app could never get a new token.
+     */
+    static BearerTokenResolver ignoringPublicEndpoints(List<PublicEndpoints> publicEndpoints) {
+        List<PublicEndpoints.Endpoint> open = publicEndpoints.stream()
+                .flatMap(group -> group.endpoints().stream())
+                .toList();
+        DefaultBearerTokenResolver standard = new DefaultBearerTokenResolver();
+        return request -> {
+            PathContainer path = PathContainer.parsePath(
+                    request.getRequestURI().substring(request.getContextPath().length()));
+            boolean isPublic = open.stream().anyMatch(endpoint -> endpoint.matches(request.getMethod(), path));
+            return isPublic ? null : standard.resolve(request);
+        };
     }
 
     private static HttpSecurity stateless(HttpSecurity http, SecurityErrorHandlers errors) throws Exception {
