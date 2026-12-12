@@ -36,6 +36,12 @@ spring:
     create-schemas: true
     validate-on-migrate: true
 
+  messages:
+    # messages.properties is English and the default for every language (no messages_en needed).
+    basename: messages
+    encoding: UTF-8
+    fallback-to-system-locale: false
+
   lifecycle:
     timeout-per-shutdown-phase: 30s
 
