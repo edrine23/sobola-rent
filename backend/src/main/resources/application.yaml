@@ -67,6 +67,20 @@ management:
         enabled: true
       show-details: never
 
+# API docs at /swagger-ui.html (switched off in the prod profile).
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
+    # Keep the pasted token across page reloads (local use only).
+    persist-authorization: true
+    display-request-duration: true
+    tags-sorter: alpha
+  default-produces-media-type: application/json
+  # Only our API, not the actuator or the error page.
+  paths-to-match: /api/**
+
 app:
   identity:
     # How long a just-rotated refresh token still works (retries, two tabs). Later reuse ends the session.

@@ -2,6 +2,7 @@ package com.sobolarent.identity.web;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.sobolarent.identity.application.Session;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Instant;
 
 /**
@@ -10,11 +11,18 @@ import java.time.Instant;
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 record SessionResponse(
+        @Schema(description = "Send as `Authorization: Bearer …`. Lasts 15 minutes.")
         String accessToken,
-        String tokenType,
+
+        @Schema(example = "Bearer") String tokenType,
         Instant accessTokenExpiresAt,
+
+        @Schema(description = "Mobile only (web: HttpOnly cookie). Store it securely; each refresh replaces it.")
         String refreshToken,
+
+        @Schema(description = "When this device must sign in again, unless refreshed before.")
         Instant refreshTokenExpiresAt,
+
         AccountResponse user) {
 
     static SessionResponse of(Session session, boolean includeRefreshToken) {
