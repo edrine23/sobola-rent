@@ -2,12 +2,19 @@ package com.sobolarent;
 
 import static com.tngtech.archunit.base.DescribedPredicate.not;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAPackage;
+import static com.tngtech.archunit.lang.conditions.ArchConditions.beAnnotatedWith;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noFields;
 
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -15,6 +22,8 @@ import java.time.OffsetDateTime;
 import java.time.ZonedDateTime;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
 
 /** House rules that Spring Modulith does not check. Boundaries are in {@link ModularityTest}. */
 class ApplicationArchitectureTest {
@@ -31,6 +40,28 @@ class ApplicationArchitectureTest {
                 .should()
                 .dependOnClassesThat(
                         resideInAPackage("com.sobolarent..").and(not(resideInAPackage("com.sobolarent.platform.."))))
+                .check(CLASSES);
+    }
+
+    /** Every endpoint shows up in Swagger with a summary and its answers (see ApiDocsConfig). */
+    @Test
+    void everyEndpointIsDocumented() {
+        methods()
+                .that()
+                .areDeclaredInClassesThat()
+                .areAnnotatedWith(RestController.class)
+                .and()
+                .areMetaAnnotatedWith(RequestMapping.class) // @GetMapping, @PostMapping, …
+                .should()
+                .beAnnotatedWith(Operation.class)
+                // one @ApiResponse, or several (which compile to @ApiResponses)
+                .andShould(beAnnotatedWith(ApiResponse.class).or(beAnnotatedWith(ApiResponses.class)))
+                .check(CLASSES);
+        classes()
+                .that()
+                .areAnnotatedWith(RestController.class)
+                .should()
+                .beAnnotatedWith(Tag.class)
                 .check(CLASSES);
     }
 
