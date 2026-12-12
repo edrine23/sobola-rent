@@ -76,6 +76,23 @@ exception resolvers, so they get the same format.
 - It records `X-Client-Platform` (`WEB`, `ANDROID`, `IOS`, otherwise `UNKNOWN`) and
   `X-App-Version` in the logging context, to see which app versions are still calling.
 
+## API docs: Swagger (`platform.web.ApiDocsConfig`)
+- **Where:** http://localhost:8080/swagger-ui.html while the app runs (dev profile). The raw
+  description is `/v3/api-docs`. Both are **off in the prod profile**: a public map of the API helps
+  attackers more than anyone else.
+- **Signing in:** call sign-in in Swagger, copy `accessToken`, click **Authorize** and paste it. The
+  token is kept across page reloads.
+- **Each endpoint** carries `@Operation` (summary and description) and one `@ApiResponse` per answer,
+  naming the error codes; each controller a `@Tag`. Request and response fields get
+  `@Schema(example = …)` with Ugandan sample data.
+- **Added for every endpoint by `ApiDocsConfig`:** the padlock (dropped for the endpoints in
+  `PublicEndpoints`), a 401 answer on protected endpoints, the optional `X-Client-Platform` header,
+  and the error body (`Problem`: `status`, `title`, `detail`, `code`, `traceId`, `errors`) on every
+  4xx/5xx answer.
+- **Enforced:** `ApplicationArchitectureTest.everyEndpointIsDocumented` fails the build for an endpoint
+  without `@Operation` and `@ApiResponse`, or a controller without `@Tag`; `ApiDocsIntegrationTest`
+  checks the generated description.
+
 ## Paging (`platform.web`)
 - Query parameters `?page=&size=&sort=`. `page` starts at 0; `size` defaults to 20 and is capped
   at 100; `sort` is `field` or `field,asc|desc`.

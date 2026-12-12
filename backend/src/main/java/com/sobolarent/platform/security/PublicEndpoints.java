@@ -61,7 +61,7 @@ public record PublicEndpoints(List<Endpoint> endpoints) {
             return PathPatternParser.defaultInstance.parse(pattern);
         }
 
-        boolean matches(String method, org.springframework.http.server.PathContainer path) {
+        public boolean matches(String method, org.springframework.http.server.PathContainer path) {
             return (this.method == null || this.method.matches(method)) && parsed().matches(path);
         }
     }

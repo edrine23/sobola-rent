@@ -36,6 +36,7 @@ Uganda specifics everywhere:
 | Fast tests (no Docker) | `./mvnw test -DexcludedGroups=integration` |
 | Everything CI runs | `./mvnw spotless:check verify` (needs Docker for Testcontainers) |
 | Check the Postman files | `node postman/validate.mjs` |
+| API docs (Swagger) | http://localhost:8080/swagger-ui.html while the app runs (off in prod) |
 | Module diagrams | written to `target/spring-modulith-docs/` by `ModularityTest` |
 
 Run `spotless:apply` before every commit; CI fails on unformatted code.
@@ -176,12 +177,16 @@ Work through this list before you call a milestone done. Report honestly any box
    `./mvnw spotless:check verify` is green. Without Docker, say that the integration tests did not run locally.
 3. **Docs**: `docs/features/<module>.md` describes the behaviour, rules, settings and endpoints as
    built. Add an ADR in `docs/decisions/` for any decision someone would later ask "why?" about.
-4. **Postman**: create or update `postman/collections/M<NN>-<module>.postman_collection.json` by
+4. **Swagger**: every endpoint has `@Operation` (summary, description) and an `@ApiResponse` per
+   answer naming its error codes; every controller has a `@Tag`; request and response fields have
+   `@Schema(example = …)`. `ApplicationArchitectureTest` fails the build otherwise. Check the page at
+   `/swagger-ui.html` (see `docs/features/platform.md`).
+5. **Postman**: create or update `postman/collections/M<NN>-<module>.postman_collection.json` by
    following the `postman-collection` skill (`.claude/skills/postman-collection/SKILL.md`). It
    must cover every new or changed endpoint, include the key error cases, and pass
    `node postman/validate.mjs`.
-5. **Plan**: tick the milestone's checklist in `plan.md` and set its status in the milestone table.
-6. **Hand-off**: summarise what changed, the import steps for the Postman file, and anything still
+6. **Plan**: tick the milestone's checklist in `plan.md` and set its status in the milestone table.
+7. **Hand-off**: summarise what changed, the import steps for the Postman file, and anything still
    open.
 
 ## Porting from the old project
