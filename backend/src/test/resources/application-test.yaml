@@ -12,6 +12,11 @@ logging:
 
 # Jobs are triggered by hand in tests.
 app:
+  security:
+    jwt:
+      keys:
+        - id: k1
+          secret: test-only-secret-that-is-at-least-32-bytes-long
   platform:
     jobs:
       idempotency-cleanup-cron: "-"

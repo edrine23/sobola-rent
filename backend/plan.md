@@ -68,7 +68,7 @@ Status: ⬜ not started · 🟨 in progress · ✅ done
 |---|---|---|---|---|
 | M0 | Repository, tooling and CI | all | ✅ | `M00-platform` |
 | M1 | Platform foundation | platform | ✅ | `M01-platform` |
-| M2 | Security skeleton | platform.security | ⬜ | (in `M03`) |
+| M2 | Security skeleton | platform.security | ✅ | (in `M03`) |
 | M3 | Identity A: accounts and sessions | identity | ⬜ | `M03-identity` |
 | M4 | Notifications | notifications | ⬜ | `M04-notifications` |
 | M5 | Identity B: verification, recovery, staff | identity | ⬜ | `M05-identity-staff` |
@@ -142,16 +142,16 @@ a Postman collection, and this file updated. Large milestones may ship as severa
   - [x] idempotent replay
 - [x] **Postman `M01-platform`:** health, liveness, readiness, the `X-Request-Id` echo, and the problem shape for 401 and 405. (A 404 cannot be reached until M2 opens public paths; `ErrorContractTest` covers it.)
 
-### M2: Security skeleton ⬜
+### M2: Security skeleton ✅
 **Goal:** stateless JWT resource server and the permission model, before any real endpoint exists.
 **OLD:** `infrastructure/security/*`, README-SLICE3 in the old repo root
-- [ ] JWT HS256 with `kid` key rotation (`app.security.jwt.keys[]`). Access TTL 15 min. Issuer `sobola-rent`
-- [ ] `AuthenticatedUser` and `CurrentUser`; user cache (60 s); `JwtToAuthenticatedUserConverter`
-- [ ] `Permissions` (`resource:action` codes), `PublicEndpoints` beans per module, and `EndpointSecurityVerifier` (startup fails if an endpoint has neither)
-- [ ] Staff hierarchy check helper (act only strictly below your own level, never on yourself)
-- [ ] `PasswordChangeGate` (forced password change), `ProblemDetailSecurityHandlers` (401/403 as ProblemDetail)
-- [ ] Replace the M0 placeholder `SecurityConfig`
-- [ ] Tests: missing or invalid or expired token gives 401 `UNAUTHENTICATED`; a missing permission gives 403; the verifier fails on an unannotated endpoint
+- [x] JWT HS256 with `kid` key rotation (`app.security.jwt.keys[]`). Access TTL 15 min. Issuer `sobola-rent`
+- [x] `AuthenticatedUser` and `CurrentUser`; user cache (60 s); `JwtToAuthenticatedUserConverter`
+- [x] `Permissions` (`resource:action` codes), `PublicEndpoints` beans per module, and `EndpointSecurityVerifier` (startup fails if an endpoint has neither)
+- [x] Staff hierarchy check helper (act only strictly below your own level, never on yourself)
+- [x] `PasswordChangeGate` (forced password change), `ProblemDetailSecurityHandlers` (401/403 as ProblemDetail)
+- [x] Replace the M0 placeholder `SecurityConfig`
+- [x] Tests: missing or invalid or expired token gives 401 `UNAUTHENTICATED`; a missing permission gives 403; the verifier fails on an unannotated endpoint
 - **Postman:** covered in `M03` (needs login)
 
 ### M3: Identity A: accounts and sessions ⬜
@@ -424,3 +424,4 @@ a Postman collection, and this file updated. Large milestones may ship as severa
 | 2026-12-12 | M1 split into three PRs: A (error, web, time, support, V001), B (audit, settings, validation, messages), C (idempotency, rate limit, scheduling, event registry, Postman). Decisions: Ugandan mobile numbers only for now; NIST password rules kept; minimum age 18; idempotency records kept 24 h; audit kept indefinitely; Caffeine for in-memory caching and rate limits, behind interfaces so Redis can replace them when the app runs on more than one server. Security errors raised in filters now use the problem format. |
 | 2026-12-12 | M1 part B. Phone rule: only Ugandan mobiles (`07x`); the old rule also allowed `039` fixed lines, which cannot receive SMS, so they were dropped. English text lives in `messages.properties` (the default for every language) instead of `messages_en.properties`, so a missing translation always falls back to English. Settings cache behind `SettingOverrideCache` (Caffeine now, 60-second expiry). |
 | 2026-12-12 | M1 done (part C). Module events: finished publications are deleted (`completion-mode: delete`); incomplete ones are retried every 5 minutes after 5 minutes, so listeners must cope with running twice. `idempotency_key.user_id` gets its foreign key in M3, when `users` exists. Rate limiter behind `RateLimiter` (Bucket4j in memory now). |
+| 2026-12-12 | M2 done in one PR. HS256 with key rotation, 15-minute access tokens, user snapshot cached 60 s, start-up refusal on an unprotected endpoint. `AuthenticatedUser` carries `staffLevel`; the hierarchy rule is the pure `StaffHierarchy` helper (identity reads levels fresh from the database in M3). The old snapshot's email, phone and identity-verified flags are left for the milestones that need them. Error codes `PASSWORD_CHANGE_REQUIRED`, `CANNOT_ACT_ON_OWN_ACCOUNT` and `TARGET_NOT_BELOW_YOUR_LEVEL` are platform codes. Spec: `docs/features/security.md`. |

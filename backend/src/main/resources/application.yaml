@@ -68,6 +68,17 @@ management:
       show-details: never
 
 app:
+  security:
+    jwt:
+      issuer: sobola-rent
+      access-token-ttl: 15m
+      # Signs new tokens. Rotation: add a key, switch this id, drop the old key after one token lifetime.
+      active-key-id: ${JWT_ACTIVE_KEY_ID:k1}
+      keys:
+        - id: k1
+          secret: ${JWT_SECRET}
+    # How long a suspension or role change may take to apply (user snapshot cache).
+    user-cache-ttl: 60s
   platform:
     jobs:
       # Spring cron (second minute hour day month weekday), UTC. "-" turns a job off.

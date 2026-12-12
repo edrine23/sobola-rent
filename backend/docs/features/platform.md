@@ -217,3 +217,5 @@ deleted hourly by `PlatformJobs`.
 ## Postman
 `postman/collections/M01-platform.postman_collection.json`: health, liveness, readiness, the
 request id, and the problem format for 401 and 405. No login needed.
+
+The security rules (tokens, permissions, the forced password change, the staff hierarchy) are in [`security.md`](security.md) (M2).
