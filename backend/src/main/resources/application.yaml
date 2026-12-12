@@ -56,3 +56,7 @@ management:
 app:
   time:
     business-zone: Africa/Kampala
+  web:
+    cors:
+      # Exact browser origins allowed to call /api/** (the web app). Empty: none.
+      allowed-origins: ${CORS_ALLOWED_ORIGINS:}
