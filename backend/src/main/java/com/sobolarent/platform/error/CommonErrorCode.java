@@ -20,6 +20,14 @@ public enum CommonErrorCode implements ErrorCode {
     CONCURRENT_UPDATE,
     BUSINESS_RULE_VIOLATION,
     RATE_LIMITED,
+    /** This operation needs an {@code Idempotency-Key} header. */
+    IDEMPOTENCY_KEY_REQUIRED,
+    /** The {@code Idempotency-Key} is not 8-100 letters, digits, '-' or '_'. */
+    IDEMPOTENCY_KEY_INVALID,
+    /** The key was already used for a different request body: use a new key. */
+    IDEMPOTENCY_KEY_REUSED,
+    /** The first request with this key is still running: retry shortly with the same key. */
+    IDEMPOTENCY_REQUEST_IN_PROGRESS,
     /** A dependency (storage, a provider) is down; retrying later can work. */
     SERVICE_UNAVAILABLE,
     INTERNAL_ERROR;

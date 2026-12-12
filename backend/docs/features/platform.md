@@ -9,7 +9,7 @@ M1 is built in three pull requests. This file grows with each.
 |---|---|---|
 | A | `error`, `web`, `time`, `support`, migration `V001` | built |
 | B | `audit`, `settings`, `validation`, message bundles, migrations `V002`, `V003` | built |
-| C | `idempotency`, `ratelimit`, `scheduling`, event publication registry, Postman `M01-platform` | to do |
+| C | `idempotency`, `ratelimit`, `scheduling`, event publication registry, migrations `V004` to `V006`, Postman `M01-platform` | built |
 
 ## Errors (`platform.error`)
 Every error is an RFC 9457 problem response, `Content-Type: application/problem+json`:
@@ -154,7 +154,54 @@ Text for users lives in `src/main/resources/messages.properties`, never in Java.
 the default for every language; translations will be `messages_lg.properties` (Luganda) and
 `messages_sw.properties` (Swahili). Validation messages use it through `{key}` in the annotations.
 
-## Database (`V001` to `V003`)
+## No double charges (`platform.idempotency`)
+Money endpoints require an `Idempotency-Key` header: a random id from the client (a UUID is ideal),
+reused only when retrying the same request. The controller calls
+`Idempotency.run(userId, scope, key, request, ResultType.class, () -> ...)` outside any transaction.
+
+| Situation | Result |
+|---|---|
+| First request with a key | Runs; the answer is kept for 24 hours |
+| Retry: same user, operation, key and body | The kept answer again; nothing runs |
+| Same key, different body | 422 `IDEMPOTENCY_KEY_REUSED` |
+| Same key while the first is still running | 409 `IDEMPOTENCY_REQUEST_IN_PROGRESS` (retry shortly) |
+| The first request failed | Nothing kept: a retry runs again |
+| No key / malformed key | 400 `IDEMPOTENCY_KEY_REQUIRED` / `IDEMPOTENCY_KEY_INVALID` (8-100 letters, digits, `-`, `_`) |
+
+Keys are per user and per operation (`scope`, such as `subscription.pay`). Expired keys are
+deleted hourly by `PlatformJobs`.
+
+## Rate limiting (`platform.ratelimit`)
+- A module declares a `RateLimitPolicy` bean: a name, HTTP method, path pattern, a
+  `SettingDefinition` for the limit (so admins can tune it) and a period. With no policies, the
+  filter does nothing.
+- Counted per client IP, before security and before any expensive work. Over the limit: 429
+  `RATE_LIMITED` with `Retry-After` (seconds).
+- Requests refill gradually (30 a minute is one every 2 seconds), so there is no burst at a
+  window's edge.
+- Keep per-IP limits generous: mobile networks put many people behind one address.
+- Counted in this server's memory (`InMemoryRateLimiter`, Bucket4j). With several servers, a
+  client gets the limit once per server; a shared implementation (Bucket4j on Redis) then
+  replaces the `RateLimiter` interface.
+
+## Jobs (`platform.scheduling`)
+- Jobs are `@Scheduled` methods with `@SchedulerLock`, so each runs on one server at a time (lock
+  rows in `shedlock`, timed by the database clock). Crons are properties; the test profile turns
+  them off with `-`, and tests call the methods directly.
+- `PlatformJobs`:
+
+| Job | When (UTC) | What |
+|---|---|---|
+| `deleteExpiredIdempotencyKeys` | minute 7 of every hour | Removes idempotency answers past 24 hours |
+| `resubmitIncompleteEvents` | every 5 minutes | Retries module events whose listener has not finished after 5 minutes |
+
+## Module events (Spring Modulith registry)
+- Events a module publishes are stored in `event_publication`, in the publisher's transaction,
+  before listeners run, so none is lost if the server stops.
+- A publication is deleted once its listener completes. One whose listener failed stays, and
+  `PlatformJobs` retries it. **Listeners must therefore cope with running twice.**
+
+## Database (`V001` to `V006`)
 - The app role cannot read or change Flyway's migration history.
 - `set_updated_at()`: a trigger function that keeps `updated_at` current.
 - `reject_modification()`: a trigger function that makes a table append-only (UPDATE and DELETE
@@ -163,3 +210,10 @@ the default for every language; translations will be `messages_lg.properties` (L
 - `V002`: `setting_override` (key, value, who changed it, timestamps).
 - `V003`: `audit_log`, with indexes by time, actor, target and action, and the append-only triggers
   and permissions described above.
+- `V004`: `idempotency_key`. `user_id` gets its foreign key in M3, when `users` exists.
+- `V005`: `event_publication`, Spring Modulith 2.2's own layout. Compare it on a Modulith upgrade.
+- `V006`: `shedlock`.
+
+## Postman
+`postman/collections/M01-platform.postman_collection.json`: health, liveness, readiness, the
+request id, and the problem format for 401 and 405. No login needed.

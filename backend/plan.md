@@ -67,7 +67,7 @@ Status: ⬜ not started · 🟨 in progress · ✅ done
 | # | Milestone | Module(s) | Status | Postman |
 |---|---|---|---|---|
 | M0 | Repository, tooling and CI | all | ✅ | `M00-platform` |
-| M1 | Platform foundation | platform | 🟨 | `M01-platform` |
+| M1 | Platform foundation | platform | ✅ | `M01-platform` |
 | M2 | Security skeleton | platform.security | ⬜ | (in `M03`) |
 | M3 | Identity A: accounts and sessions | identity | ⬜ | `M03-identity` |
 | M4 | Notifications | notifications | ⬜ | `M04-notifications` |
@@ -110,7 +110,7 @@ a Postman collection, and this file updated. Large milestones may ship as severa
 - [x] GitHub settings: branch protection on `main` and `dev` (require CI, PR checks and CodeQL), squash-only merges, a `production` environment with a required reviewer
 - [x] First green CI run (2026-12-11; the Testcontainers test also passed locally with Docker on 2026-12-12)
 
-### M1: Platform foundation 🟨
+### M1: Platform foundation ✅
 **Goal:** the shared building blocks every module uses.
 **OLD:** `infrastructure/{error,web,time,support,audit,settings,validation,persistence,idempotency,ratelimit,scheduling}`, `V1__bootstrap.sql`, `V2__settings.sql`, `V3__audit_log.sql`
 - [x] `platform.error`:
@@ -123,24 +123,24 @@ a Postman collection, and this file updated. Large milestones may ship as severa
 - [x] `platform.audit`: `AuditTrail` (MANDATORY transaction, redaction), append-only trigger
 - [x] `platform.settings`: typed `SettingDefinition`s with DB overrides, Caffeine cache
 - [x] `platform.validation`: `@ValidUgandaPhone`, `@ValidNin` (the NIN rule is provisional), `@StrongPassword`, `@MinimumAge`, `common-passwords.txt`
-- [ ] `platform.idempotency`: `Idempotency-Key` store (24 h), `JdbcClient`
-- [ ] `platform.ratelimit`: bucket4j filter. `platform.scheduling`: ShedLock config
-- [ ] Modulith event publication registry (JDBC) and its migration
+- [x] `platform.idempotency`: `Idempotency-Key` store (24 h), `JdbcClient`
+- [x] `platform.ratelimit`: bucket4j filter. `platform.scheduling`: ShedLock config
+- [x] Modulith event publication registry (JDBC) and its migration; `PlatformJobs` retries incomplete publications
 - [x] Message bundles: `messages.properties` (English, the default for every language) wired through `MessageSource`; validation messages use it
-- [ ] Migrations:
+- [x] Migrations:
   - [x] `V001__platform_bootstrap.sql`: app role locked out of Flyway history; `set_updated_at()` and `reject_modification()` trigger functions (no extensions: none needed yet)
   - [x] `V002__platform_settings.sql`
   - [x] `V003__platform_audit_log.sql`
-  - `V004__platform_idempotency.sql`
-  - `V005__platform_event_publication.sql`
-  - `V006__platform_shedlock.sql`
-- [ ] Tests:
+  - [x] `V004__platform_idempotency.sql`
+  - [x] `V005__platform_event_publication.sql`
+  - [x] `V006__platform_shedlock.sql`
+- [x] Tests:
   - [x] error contract (each exception maps to the right status, code and traceId)
   - [x] UUIDv7 ordering
   - [x] settings override
   - [x] audit is append-only
-  - idempotent replay
-- **Postman `M01-platform`:** health, readiness, the ProblemDetail shape for 404/401, and the `X-Request-Id` echo
+  - [x] idempotent replay
+- [x] **Postman `M01-platform`:** health, liveness, readiness, the `X-Request-Id` echo, and the problem shape for 401 and 405. (A 404 cannot be reached until M2 opens public paths; `ErrorContractTest` covers it.)
 
 ### M2: Security skeleton ⬜
 **Goal:** stateless JWT resource server and the permission model, before any real endpoint exists.
@@ -423,3 +423,4 @@ a Postman collection, and this file updated. Large milestones may ship as severa
 | 2026-12-12 | M0 done. `dev` is the default branch. Rulesets `protect-main` and `protect-dev` require a PR (squash only), Backend CI, PR checks, Dependency review and CodeQL. Backend CI now runs on every PR and push (no path filter), so the required checks always report. |
 | 2026-12-12 | M1 split into three PRs: A (error, web, time, support, V001), B (audit, settings, validation, messages), C (idempotency, rate limit, scheduling, event registry, Postman). Decisions: Ugandan mobile numbers only for now; NIST password rules kept; minimum age 18; idempotency records kept 24 h; audit kept indefinitely; Caffeine for in-memory caching and rate limits, behind interfaces so Redis can replace them when the app runs on more than one server. Security errors raised in filters now use the problem format. |
 | 2026-12-12 | M1 part B. Phone rule: only Ugandan mobiles (`07x`); the old rule also allowed `039` fixed lines, which cannot receive SMS, so they were dropped. English text lives in `messages.properties` (the default for every language) instead of `messages_en.properties`, so a missing translation always falls back to English. Settings cache behind `SettingOverrideCache` (Caffeine now, 60-second expiry). |
+| 2026-12-12 | M1 done (part C). Module events: finished publications are deleted (`completion-mode: delete`); incomplete ones are retried every 5 minutes after 5 minutes, so listeners must cope with running twice. `idempotency_key.user_id` gets its foreign key in M3, when `users` exists. Rate limiter behind `RateLimiter` (Bucket4j in memory now). |
