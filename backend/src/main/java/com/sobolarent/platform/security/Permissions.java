@@ -1,0 +1,67 @@
+package com.sobolarent.platform.security;
+
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
+import java.util.Arrays;
+import java.util.LinkedHashSet;
+import java.util.Set;
+import java.util.regex.Pattern;
+
+/**
+ * Every permission code the application checks, in one list. Format: {@code resource:action}
+ * (lower case, hyphens allowed), such as {@code property:create}.
+ *
+ * <p>Use them as {@code @PreAuthorize("hasAuthority('settings:manage')")}. {@link
+ * EndpointSecurityVerifier} stops the app if an annotation names a code that is not declared
+ * here, so a typo can never silently lock (or open) an endpoint.
+ *
+ * <p>Roles are database rows that bundle these codes (identity module, M3). Each milestone adds the
+ * codes it needs, grouped by module.
+ */
+public final class Permissions {
+
+    // ----- platform (the admin screens for these come in a later milestone) -----
+    public static final String SETTINGS_READ = "settings:read";
+    public static final String SETTINGS_MANAGE = "settings:manage";
+    public static final String AUDIT_READ = "audit:read";
+
+    static final Pattern FORMAT = Pattern.compile("[a-z]+(-[a-z]+)*:[a-z]+(-[a-z]+)*");
+    private static final Set<String> ALL = collect();
+
+    private Permissions() {}
+
+    public static Set<String> all() {
+        return ALL;
+    }
+
+    public static boolean isKnown(String permission) {
+        return ALL.contains(permission);
+    }
+
+    private static Set<String> collect() {
+        Set<String> codes = new LinkedHashSet<>();
+        Arrays.stream(Permissions.class.getDeclaredFields())
+                .filter(field -> Modifier.isPublic(field.getModifiers())
+                        && Modifier.isStatic(field.getModifiers())
+                        && field.getType() == String.class)
+                .forEach(field -> {
+                    String code = read(field);
+                    if (!FORMAT.matcher(code).matches()) {
+                        throw new IllegalStateException(
+                                "Permission " + field.getName() + " must look like 'resource:action': " + code);
+                    }
+                    if (!codes.add(code)) {
+                        throw new IllegalStateException("Duplicate permission code: " + code);
+                    }
+                });
+        return Set.copyOf(codes);
+    }
+
+    private static String read(Field field) {
+        try {
+            return (String) field.get(null);
+        } catch (IllegalAccessException ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
+}
