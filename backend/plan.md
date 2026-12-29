@@ -72,7 +72,7 @@ Status: ⬜ not started · 🟨 in progress · ✅ done
 | M2 | Security skeleton | platform.security | ✅ | (in `M03`) |
 | M3 | Identity A: accounts and sessions | identity | ✅ | `M03-identity` |
 | M4 | Notifications | notifications | ✅ | `M04-notifications` |
-| M5 | Identity B: verification, recovery, staff | identity | 🟨 | `M05-identity-staff` |
+| M5 | Identity B: verification, recovery, staff | identity | ✅ | `M05-identity-staff` |
 | M6 | Files | files | ⬜ | `M06-files` |
 | M7 | Identity verification (NIN / KYC) | verification | ⬜ | `M07-verification` |
 | M8 | Legal | legal | ⬜ | `M08-legal` |
@@ -197,7 +197,7 @@ a Postman collection, and this file updated. Large milestones may ship as severa
 - [x] Tests: outbox integration (commit/rollback, encryption, retries, expiry, priority, lease, two workers, SMS cap), Mailpit SMTP adapter, Africa's Talking stand-in, admin endpoint (200, 400, 401, 403, hierarchy, 404)
 - [x] **Postman `M04-notifications`:** admin message log for a user, and a 403 for a member
 
-### M5: Identity B: verification, recovery and staff 🟨
+### M5: Identity B: verification, recovery and staff ✅
 **Goal:** old slices 2c and 2d.
 **OLD:** `feature/identity/**`, `V7__identity_recovery.sql`, `V8__identity_staff.sql`
 - Endpoints:
@@ -230,9 +230,11 @@ Part A (codes, verification, recovery, contact change):
 - [x] Postman `M05-identity-staff` part A (email codes read from Mailpit; SMS confirms need `smsCode`)
 
 Part B (staff and admin actions on users):
-- [ ] `POST|GET /admin/staff`, invitation resend and accept, roles, deactivate; at most 2 super admins
-- [ ] `GET /admin/users/{id}`, lookup, suspend, reactivate, release phone, end sessions
-- [ ] Postman part B with 403 hierarchy cases
+- [x] `POST|GET /admin/staff`, invitation resend and accept, roles, deactivate; at most 2 super admins (advisory lock)
+- [x] `GET /admin/users/{id}`, lookup, suspend, reactivate, release phone, end sessions; reason audited on every action
+- [x] Migration `V011__identity_staff`: `staff_invitation`, eight permissions and the approved role grants
+- [x] Tests: staff, account actions and super admin cap integration tests (hierarchy, 401/403, each rule)
+- [x] Postman part B with 403 hierarchy cases
 
 ### M6: Files ⬜
 **OLD:** `feature/files/**`, `infrastructure/{storage,antivirus,media}`, `V10__files.sql`, `docs/features/files.md`, `docs/runbooks/files-s3.md`
@@ -447,3 +449,4 @@ Part B (staff and admin actions on users):
 | 2026-12-12 | Swagger: every endpoint is documented (`@Operation`, `@ApiResponse` with error codes, `@Tag`, field examples), with bearer sign-in (Authorize button), the error body and `X-Client-Platform` added for all by `ApiDocsConfig`. Off in production (decided). The build now fails on an undocumented endpoint, and Swagger is part of the Definition of Done in `CLAUDE.md`. |
 | 2026-12-29 | M4 done in one PR. **Direction changed:** notifications depends on platform only and other modules call `NotificationsApi.send` in their transaction; no event listener (a cycle with identity, and codes would sit unencrypted in the event table). ADR 0002. Text is rendered from `messages.properties` keys `notification.<type>.sms|email.subject|email.body` when queued. Added `spring-boot-starter-mail`. `notification:read` for SUPER_ADMIN, PLATFORM_ADMIN and SUPPORT_ADMIN; the admin view applies the staff hierarchy (levels via `AuthenticatedUserLoader`) and audits every look (`notification.log_viewed`), unlike the old code. The list is paged (`PageResponse`) instead of the old `?limit=`. Setting renamed `NOTIFICATIONS_SMS_DAILY_CAP`. Table `outbound_message` (singular). `@EnableAsync` is now on in the platform. |
 | 2026-12-29 | M5 split into two PRs: A (one-time codes: verification, password recovery, contact change, `V010`) and B (staff and admin actions on users). Part A ports the old rules (6 digits, HMAC under `VERIFICATION_CODE_SECRET`, 15 min, 5 tries, 60 s / 5 an hour / 10 SMS a day per number, silent `forgot`, code checked before anything in `reset`). Differences from the old code: a reset and a confirmed contact change also move the token cut-off, so live access tokens stop at once (the old code only revoked refresh tokens); settings renamed `IDENTITY_CODE_*` and `IDENTITY_PASSWORD_*_PER_IP_PER_HOUR`; templates are `messages.properties` keys. identity now declares `allowedDependencies = "notifications"`. The app refuses to start without a 32-byte `VERIFICATION_CODE_SECRET` (dev has a fallback). |
+| 2026-12-29 | M5 done with part B (`V011__identity_staff`). Permissions as approved: SUPER_ADMIN and PLATFORM_ADMIN get all eight (`staff:create`, `staff:manage-roles`, `staff:deactivate`, `user:read`, `user:suspend`, `user:reactivate`, `user:force-logout`, `user:release-phone`); SUPPORT_ADMIN `user:read`, suspend, force-logout and release-phone; FINANCE_ADMIN, VERIFICATION_OFFICER and CASE_OFFICER `user:read`. Differences from the old code: viewing and looking up an account apply the staff hierarchy too (the old code let any `user:read` holder see anyone); suspend, deactivate, release-phone and force-logout also move the token cut-off, so live access tokens stop at once; actor levels are read from the database on every action. The staff list stays visible to every `user:read` holder. Accepting an invitation is limited to 30 an hour per address (new). Audit `user.sessions_revoked` is now `user.sessions_ended`. |

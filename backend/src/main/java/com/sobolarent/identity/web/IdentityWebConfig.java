@@ -18,7 +18,8 @@ class IdentityWebConfig {
                 Endpoint.post("/api/v1/auth/refresh"),
                 Endpoint.post("/api/v1/auth/logout"),
                 Endpoint.post("/api/v1/auth/password/forgot"),
-                Endpoint.post("/api/v1/auth/password/reset"));
+                Endpoint.post("/api/v1/auth/password/reset"),
+                Endpoint.post("/api/v1/auth/staff-invitation/accept"));
     }
 
     @Bean

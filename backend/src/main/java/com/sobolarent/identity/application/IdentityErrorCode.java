@@ -41,7 +41,25 @@ public enum IdentityErrorCode implements ErrorCode {
     /** 422. The new email or phone is the current one. */
     CONTACT_UNCHANGED,
     /** 422. Staff accounts must keep an organisation email address. */
-    STAFF_EMAIL_REQUIRED;
+    STAFF_EMAIL_REQUIRED,
+    /** 404. No account with this id, Sobola ID, email or phone. */
+    USER_NOT_FOUND,
+    /** 409. The account is not in a state that allows this (for example suspending a suspended one). */
+    ACCOUNT_STATUS_CONFLICT,
+    /** 422. A staff-only action on a member account. */
+    NOT_A_STAFF_ACCOUNT,
+    /** 422. The invitation link is unknown, used, replaced or expired: ask for a new one. */
+    INVITATION_INVALID,
+    /** 422. */
+    ROLE_UNKNOWN,
+    /** 422. Staff accounts hold staff roles only (never MEMBER or LANDLORD). */
+    ROLE_NOT_STAFF,
+    /** 403. A role at or above your own level cannot be granted or removed. */
+    ROLE_NOT_BELOW_YOUR_LEVEL,
+    /** 409. There are already 2 live super admins. */
+    SUPER_ADMIN_LIMIT_REACHED,
+    /** 409. The platform must keep at least one super admin. */
+    LAST_SUPER_ADMIN;
 
     @Override
     public String code() {

@@ -89,8 +89,82 @@ public class User {
         this.status = UserStatus.ACTIVE;
     }
 
+    /**
+     * A staff account created by an admin: {@code INVITED}, with no password until the invitation is
+     * accepted. The phone is optional, so a staff member's personal number stays free for their own
+     * member account.
+     */
+    public static User invitedStaff(
+            UUID id, String sobolaId, String firstName, String lastName, String email, String phone) {
+        User user = new User(id, sobolaId, firstName, lastName, email, phone);
+        user.status = UserStatus.INVITED;
+        return user;
+    }
+
     public void grant(Role role) {
         roles.add(Objects.requireNonNull(role, "role"));
+    }
+
+    /** Replaces every role at once. The caller has checked that it may grant and remove each one. */
+    public void replaceRoles(Set<Role> newRoles) {
+        if (newRoles.isEmpty()) {
+            throw new IllegalArgumentException("An account keeps at least one role");
+        }
+        roles.clear();
+        roles.addAll(newRoles);
+    }
+
+    public boolean hasRole(String roleCode) {
+        return roles.stream().anyMatch(role -> role.getCode().equals(roleCode));
+    }
+
+    /**
+     * INVITED to ACTIVE. The invitation link reached this address, so the email counts as verified.
+     *
+     * @return false when the account is not INVITED (nothing changed)
+     */
+    public boolean acceptInvitation(Instant at) {
+        if (status != UserStatus.INVITED) {
+            return false;
+        }
+        status = UserStatus.ACTIVE;
+        markEmailVerified(at);
+        return true;
+    }
+
+    /** ACTIVE to SUSPENDED. @return false when the account is not ACTIVE (nothing changed) */
+    public boolean suspend() {
+        if (status != UserStatus.ACTIVE) {
+            return false;
+        }
+        status = UserStatus.SUSPENDED;
+        return true;
+    }
+
+    /** SUSPENDED to ACTIVE. @return false when the account is not SUSPENDED (nothing changed) */
+    public boolean reactivate() {
+        if (status != UserStatus.SUSPENDED) {
+            return false;
+        }
+        status = UserStatus.ACTIVE;
+        return true;
+    }
+
+    /** Any state to DEACTIVATED, for good. @return false when already deactivated */
+    public boolean deactivate() {
+        if (status == UserStatus.DEACTIVATED) {
+            return false;
+        }
+        status = UserStatus.DEACTIVATED;
+        return true;
+    }
+
+    /** The network gave the number to someone else: it leaves the account with its verification. */
+    public String releasePhone() {
+        String released = phone;
+        phone = null;
+        phoneVerifiedAt = null;
+        return released;
     }
 
     public boolean isStaff() {

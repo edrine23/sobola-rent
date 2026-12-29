@@ -33,4 +33,17 @@ public interface VerificationCodeRepository extends JpaRepository<VerificationCo
             where c.userId = :userId and c.purpose = :purpose and c.endedAt is null
             """)
     int endLive(@Param("userId") UUID userId, @Param("purpose") VerificationPurpose purpose, @Param("now") Instant now);
+
+    /** Ends every live code sent to this target, whatever its purpose (the number was released). */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            update VerificationCode c set c.endedAt = :now,
+                c.endReason = com.sobolarent.identity.domain.VerificationCode.EndReason.REVOKED
+            where c.userId = :userId and c.channel = :channel and c.target = :target and c.endedAt is null
+            """)
+    int revokeLiveSentTo(
+            @Param("userId") UUID userId,
+            @Param("channel") DeliveryChannel channel,
+            @Param("target") String target,
+            @Param("now") Instant now);
 }

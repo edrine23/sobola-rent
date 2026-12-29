@@ -28,6 +28,16 @@ public final class Permissions {
     // ----- notifications (M4) -----
     public static final String NOTIFICATION_READ = "notification:read";
 
+    // ----- identity: staff and staff actions on accounts (M5) -----
+    public static final String STAFF_CREATE = "staff:create";
+    public static final String STAFF_MANAGE_ROLES = "staff:manage-roles";
+    public static final String STAFF_DEACTIVATE = "staff:deactivate";
+    public static final String USER_READ = "user:read";
+    public static final String USER_SUSPEND = "user:suspend";
+    public static final String USER_REACTIVATE = "user:reactivate";
+    public static final String USER_FORCE_LOGOUT = "user:force-logout";
+    public static final String USER_RELEASE_PHONE = "user:release-phone";
+
     static final Pattern FORMAT = Pattern.compile("[a-z]+(-[a-z]+)*:[a-z]+(-[a-z]+)*");
     private static final Set<String> ALL = collect();
 

@@ -92,9 +92,19 @@ app:
     refresh-reuse-grace: 30s
     # Addresses at these domains cannot sign up; staff accounts are created by an admin.
     staff-email-domains: sobolarent.com
-    # The first super admin comes from APP_IDENTITY_BOOTSTRAP_ADMIN_* (see .env.example).
+    # The first super admin comes from APP_IDENTITY_BOOTSTRAP_ADMIN_* (see .env.example). Mapped
+    # explicitly: in dev ./.env is imported as a properties file, which gets no relaxed binding, so
+    # the variable names alone would never reach these keys. An empty email means "not configured".
+    bootstrap-admin:
+      email: ${APP_IDENTITY_BOOTSTRAP_ADMIN_EMAIL:}
+      password: ${APP_IDENTITY_BOOTSTRAP_ADMIN_PASSWORD:}
+      first-name: ${APP_IDENTITY_BOOTSTRAP_ADMIN_FIRST_NAME:}
+      last-name: ${APP_IDENTITY_BOOTSTRAP_ADMIN_LAST_NAME:}
+      phone: ${APP_IDENTITY_BOOTSTRAP_ADMIN_PHONE:}
     # HMAC key for one-time codes, at least 32 bytes. The app refuses to start without it.
     verification-code-secret: ${VERIFICATION_CODE_SECRET:}
+    # The web page where invited staff choose their password (the token follows as #token=...).
+    staff-invitation-url: ${STAFF_INVITATION_URL:}
   security:
     jwt:
       issuer: sobola-rent

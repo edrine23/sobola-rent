@@ -1,6 +1,7 @@
 package com.sobolarent.identity.application;
 
 import com.sobolarent.identity.domain.DeliveryChannel;
+import com.sobolarent.identity.domain.StaffInvitation;
 import com.sobolarent.identity.domain.VerificationPurpose;
 import com.sobolarent.notifications.MessagePriority;
 import com.sobolarent.notifications.NotificationsApi;
@@ -8,6 +9,7 @@ import com.sobolarent.notifications.OutboundMessage;
 import com.sobolarent.platform.support.Masking;
 import com.sobolarent.platform.time.BusinessClock;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 import java.util.UUID;
@@ -30,6 +32,8 @@ class IdentityMessages {
     static final String PASSWORD_CHANGED = "identity.password_changed";
     static final String EMAIL_CHANGED = "identity.email_changed";
     static final String PHONE_CHANGED = "identity.phone_changed";
+    static final String STAFF_INVITATION = "identity.staff_invitation";
+    static final String PHONE_RELEASED = "identity.phone_released";
 
     /** A security alert is still worth reading a day later; after that it is noise. */
     static final Duration ALERT_TTL = Duration.ofHours(24);
@@ -74,6 +78,24 @@ class IdentityMessages {
                 oldValue,
                 masked,
                 now());
+    }
+
+    /** The link to choose a first password. Arguments: first name, link, expiry. */
+    void staffInvitation(UUID userId, String to, String firstName, String link, Instant expiresAt) {
+        send(
+                userId,
+                STAFF_INVITATION,
+                StaffInvitation.TTL,
+                DeliveryChannel.EMAIL,
+                to,
+                firstName,
+                link,
+                WHEN.format(expiresAt.atZone(clock.zone())));
+    }
+
+    /** The number left the account because the network gave it to someone else. Argument: the number, masked. */
+    void phoneReleased(UUID userId, String to, String releasedPhone) {
+        send(userId, PHONE_RELEASED, ALERT_TTL, DeliveryChannel.EMAIL, to, Masking.phone(releasedPhone));
     }
 
     private String now() {

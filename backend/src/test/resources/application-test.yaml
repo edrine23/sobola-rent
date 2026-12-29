@@ -31,6 +31,7 @@ app:
           secret: test-only-secret-that-is-at-least-32-bytes-long
   identity:
     verification-code-secret: test-only-verification-code-secret-at-least-32-bytes
+    staff-invitation-url: https://app.example.test/staff/invitation
   notifications:
     encryption-key: dGVzdC1vbmx5LW5vdGlmaWNhdGlvbi1rZXktMzJieXQ=
     email:
