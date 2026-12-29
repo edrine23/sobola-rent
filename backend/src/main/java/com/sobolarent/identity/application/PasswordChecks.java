@@ -52,6 +52,13 @@ class PasswordChecks {
         return passwordEncoder.encode(newPassword);
     }
 
+    /** Checks the first password of an account that has none yet (an invited staff member) and hashes it. */
+    String hashFirstPassword(User user, String password) {
+        requireNotPersonal(
+                password, personalDetails(user.getFirstName(), user.getLastName(), user.getEmail(), user.getPhone()));
+        return passwordEncoder.encode(password);
+    }
+
     static void requireNotPersonal(String password, List<String> personalDetails) {
         if (PasswordPolicy.violations(password, personalDetails)
                 .contains(PasswordPolicy.Violation.CONTAINS_PERSONAL_DETAIL)) {

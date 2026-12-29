@@ -16,14 +16,18 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.TestPropertySource;
 import tools.jackson.databind.JsonNode;
 
-/** The first super admin: created once from settings, staff session lifetimes, forced password change. */
+/**
+ * The first super admin: created once from settings, staff session lifetimes, forced password change.
+ * Configured with the variable names, as plain properties: exactly how the dev profile reads them
+ * from ./.env, where Spring's relaxed binding does not apply.
+ */
 @TestPropertySource(
         properties = {
-            "app.identity.bootstrap-admin.email=Founder@Example.com",
-            "app.identity.bootstrap-admin.password=" + BootstrapSuperAdminIntegrationTest.PASSWORD,
-            "app.identity.bootstrap-admin.first-name=Grace",
-            "app.identity.bootstrap-admin.last-name=Nansubuga",
-            "app.identity.bootstrap-admin.phone=0789999901"
+            "APP_IDENTITY_BOOTSTRAP_ADMIN_EMAIL=Founder@Example.com",
+            "APP_IDENTITY_BOOTSTRAP_ADMIN_PASSWORD=" + BootstrapSuperAdminIntegrationTest.PASSWORD,
+            "APP_IDENTITY_BOOTSTRAP_ADMIN_FIRST_NAME=Grace",
+            "APP_IDENTITY_BOOTSTRAP_ADMIN_LAST_NAME=Nansubuga",
+            "APP_IDENTITY_BOOTSTRAP_ADMIN_PHONE=0789999901"
         })
 class BootstrapSuperAdminIntegrationTest extends AbstractIntegrationTest {
 

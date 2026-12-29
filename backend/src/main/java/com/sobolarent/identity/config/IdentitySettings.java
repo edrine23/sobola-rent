@@ -98,6 +98,28 @@ public class IdentitySettings {
             10_000,
             "Password-reset attempts one IP address may make per hour");
 
+    public static final SettingDefinition<Integer> INVITATION_ACCEPT_PER_IP_PER_HOUR = SettingDefinition.integer(
+            "IDENTITY_INVITATION_ACCEPT_PER_IP_PER_HOUR",
+            30,
+            1,
+            10_000,
+            "Staff-invitation accept attempts one IP address may make per hour");
+
+    @Bean
+    SettingDefinition<Integer> identityInvitationAcceptPerIpPerHour() {
+        return INVITATION_ACCEPT_PER_IP_PER_HOUR;
+    }
+
+    @Bean
+    RateLimitPolicy invitationAcceptRateLimit() {
+        return new RateLimitPolicy(
+                "staff-invitation-accept",
+                HttpMethod.POST,
+                "/api/v1/auth/staff-invitation/accept",
+                INVITATION_ACCEPT_PER_IP_PER_HOUR,
+                Duration.ofHours(1));
+    }
+
     @Bean
     SettingDefinition<Integer> identityCodeResendCooldownSeconds() {
         return CODE_RESEND_COOLDOWN_SECONDS;

@@ -32,6 +32,9 @@ public class Role {
 
     public static final String SUPER_ADMIN = "SUPER_ADMIN";
 
+    /** At most this many live (not deactivated) super admins. */
+    public static final int MAX_SUPER_ADMINS = 2;
+
     @Id
     @Column(name = "code", nullable = false, updatable = false)
     private String code;

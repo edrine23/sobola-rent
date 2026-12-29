@@ -125,6 +125,36 @@ public final class IdentityTestClient {
                 .toEntity(JsonNode.class);
     }
 
+    /** PUT JSON. */
+    public ResponseEntity<JsonNode> put(String path, String accessToken, String json) {
+        return http.put()
+                .uri(path)
+                .contentType(MediaType.APPLICATION_JSON)
+                .headers(headers -> {
+                    if (accessToken != null) {
+                        headers.setBearerAuth(accessToken);
+                    }
+                })
+                .body(json)
+                .retrieve()
+                .toEntity(JsonNode.class);
+    }
+
+    /** DELETE with a JSON body (staff actions carry a reason). */
+    public ResponseEntity<JsonNode> delete(String path, String accessToken, String json) {
+        return http.method(org.springframework.http.HttpMethod.DELETE)
+                .uri(path)
+                .contentType(MediaType.APPLICATION_JSON)
+                .headers(headers -> {
+                    if (accessToken != null) {
+                        headers.setBearerAuth(accessToken);
+                    }
+                })
+                .body(json)
+                .retrieve()
+                .toEntity(JsonNode.class);
+    }
+
     /** POST JSON; {@code accessToken} may be null for public endpoints. */
     public ResponseEntity<JsonNode> post(String path, String accessToken, String json) {
         return http.post()

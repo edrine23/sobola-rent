@@ -1,5 +1,6 @@
 package com.sobolarent.identity.config;
 
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
@@ -15,13 +16,16 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param bootstrapAdmin creates the first super admin when none exists; remove it afterwards
  * @param verificationCodeSecret key of the HMAC under which one-time codes are stored, at least 32
  *     bytes ({@code VERIFICATION_CODE_SECRET})
+ * @param staffInvitationUrl the web page where invited staff choose their password; the token is
+ *     appended as {@code #token=...} ({@code STAFF_INVITATION_URL})
  */
 @ConfigurationProperties(prefix = "app.identity")
 public record IdentityProperties(
         Duration refreshReuseGrace,
         List<String> staffEmailDomains,
         BootstrapAdmin bootstrapAdmin,
-        String verificationCodeSecret) {
+        String verificationCodeSecret,
+        URI staffInvitationUrl) {
 
     public IdentityProperties {
         refreshReuseGrace = refreshReuseGrace == null ? Duration.ofSeconds(30) : refreshReuseGrace;
@@ -41,12 +45,19 @@ public record IdentityProperties(
             throw new IllegalArgumentException("app.identity.verification-code-secret (VERIFICATION_CODE_SECRET) must "
                     + "be at least 32 bytes. Generate one: openssl rand -base64 48");
         }
+        if (staffInvitationUrl == null
+                || !("https".equals(staffInvitationUrl.getScheme()) || "http".equals(staffInvitationUrl.getScheme()))
+                || staffInvitationUrl.getFragment() != null) {
+            throw new IllegalArgumentException("app.identity.staff-invitation-url (STAFF_INVITATION_URL) must be an "
+                    + "http(s) address without a #fragment, such as https://app.sobolarent.com/staff/invitation");
+        }
     }
 
     @Override
     public String toString() {
         return "IdentityProperties[refreshReuseGrace=" + refreshReuseGrace + ", staffEmailDomains=" + staffEmailDomains
-                + ", bootstrapAdmin=" + bootstrapAdmin + ", verificationCodeSecret=***]";
+                + ", bootstrapAdmin=" + bootstrapAdmin + ", verificationCodeSecret=***, staffInvitationUrl="
+                + staffInvitationUrl + "]";
     }
 
     public boolean isStaffEmail(String canonicalEmail) {

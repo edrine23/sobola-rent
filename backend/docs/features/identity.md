@@ -9,7 +9,7 @@ its codes and alerts through `NotificationsApi` ([notifications.md](notification
 | M3 A | sign-up, sign-in, refresh, sign-out, `/me`, password change, Sobola ID, first super admin (`V007`) | built |
 | M3 B | lockout, per-IP limits, sessions list, log out everywhere, 10-session cap (`V008`) | built |
 | M5 A | one-time codes: email and phone verification, password reset, contact change (`V010`) | built |
-| M5 B | staff accounts and invitations, admin actions on users | planned |
+| M5 B | staff accounts and invitations, admin actions on accounts (`V011`) | built |
 
 ## Endpoints
 
@@ -31,6 +31,23 @@ its codes and alerts through `NotificationsApi` ([notifications.md](notification
 | `POST /api/v1/me/email` | any signed-in user | 202: a code goes to the new address; body `{"password","newEmail"}` |
 | `POST /api/v1/me/phone` | any signed-in user | 202: an SMS code goes to the new number; body `{"password","newPhone"}` |
 | `POST /api/v1/me/email/confirm` and `/phone/confirm` | any signed-in user | 200 + a **new session**; body `{"code"}` |
+| `POST /api/v1/auth/staff-invitation/accept` | public (the token is the proof) | 204; body `{"token","password"}`. Then sign in |
+| `POST /api/v1/admin/staff` | `staff:create` | 201 + account (`INVITED`); body `{"firstName","lastName","email","phone"?,"roles":[...]}` |
+| `GET /api/v1/admin/staff?page&size&sort` | `user:read` | page of staff accounts; sort `createdAt`, `lastName`, `email` |
+| `POST /api/v1/admin/staff/{id}/invitation` | `staff:create` | 204; a new link, the old one stops working |
+| `PUT /api/v1/admin/staff/{id}/roles` | `staff:manage-roles` | 200 + account; body `{"roles":[...],"reason"}` (the complete new set) |
+| `POST /api/v1/admin/staff/{id}/deactivate` | `staff:deactivate` | 204; body `{"reason"}`; permanent |
+| `GET /api/v1/admin/users/{id}` | `user:read` | the account as staff see it (audited `user.viewed`) |
+| `POST /api/v1/admin/users/lookup` | `user:read` | the account; body with exactly one of `sobolaId`, `email`, `phone` (audited) |
+| `POST /api/v1/admin/users/{id}/suspend` | `user:suspend` | 204; body `{"reason"}` |
+| `POST /api/v1/admin/users/{id}/reactivate` | `user:reactivate` | 204; body `{"reason"}` |
+| `DELETE /api/v1/admin/users/{id}/sessions` | `user:force-logout` | 204; body `{"reason"}` |
+| `POST /api/v1/admin/users/{id}/release-phone` | `user:release-phone` | 204; body `{"reason"}` |
+
+Every admin endpoint also applies the staff hierarchy (below). The lookup is a POST so emails and
+phone numbers never sit in URLs, and so in proxy logs. The invitation email links to
+`STAFF_INVITATION_URL#token=...`; the web page reads the token from the fragment and posts it to
+`accept`.
 
 Sign-up body: `{"firstName","lastName","email","phone","password"}`. Both email and phone are
 required. Terms acceptance joins sign-up in M8.
@@ -72,7 +89,15 @@ a password change, replace the stored tokens with the ones in the answer.
 | `VERIFICATION_SEND_LIMIT` | 429 + `Retry-After` | a code was sent too recently, or too many were sent |
 | `NO_PHONE_ON_ACCOUNT` | 409 | phone verification for an account without a phone |
 | `CONTACT_UNCHANGED` | 422 | the new email or phone is the current one |
-| `STAFF_EMAIL_REQUIRED` | 422 | a staff account may only move to another organisation address |
+| `STAFF_EMAIL_REQUIRED` | 422 | staff accounts use (and may only move to) an organisation address |
+| `USER_NOT_FOUND` | 404 | no account with this id, Sobola ID, email or phone |
+| `ACCOUNT_STATUS_CONFLICT` | 409 | the account's state does not allow it (suspend a suspended account, re-invite an accepted one) |
+| `NOT_A_STAFF_ACCOUNT` | 422 | a staff-only action on a member |
+| `INVITATION_INVALID` | 422 | the link is unknown, used, replaced or expired |
+| `ROLE_UNKNOWN`, `ROLE_NOT_STAFF` | 422 | staff accounts hold staff roles only |
+| `ROLE_NOT_BELOW_YOUR_LEVEL` | 403 | a role at or above your own level |
+| `SUPER_ADMIN_LIMIT_REACHED`, `LAST_SUPER_ADMIN` | 409 | at most 2 live super admins, never none |
+| `CANNOT_ACT_ON_OWN_ACCOUNT`, `TARGET_NOT_BELOW_YOUR_LEVEL` | 403 | the staff hierarchy (platform codes) |
 
 Plus the common `VALIDATION_FAILED` (400, every bad field in `errors[]`), `UNAUTHENTICATED`,
 `PASSWORD_CHANGE_REQUIRED` and `RATE_LIMITED` (429 + `Retry-After`, the per-IP limits).
@@ -159,6 +184,42 @@ Plus the common `VALIDATION_FAILED` (400, every bad field in `errors[]`), `UNAUT
   - The new value must be free (checked again at confirmation, and by the unique index if two
     people race), not the current one, and keep members off `@sobolarent.com` and staff on it.
   - Adding a phone to an account without one uses the same flow; nobody is warned then.
+- **Staff accounts**:
+  - Separate from personal ones: an organisation (`@sobolarent.com`) address, kept for good (a
+    staff account may only move to another organisation address), staff roles only (never MEMBER
+    or LANDLORD), and an optional phone, so the person's own number stays free for their member
+    account.
+  - **Invitation**: the account starts `INVITED`, with no password, and the invitee chooses one
+    through a link valid **72 hours**, which also verifies the email. The admin never knows the
+    password. Only the SHA-256 of the token is stored; one open link per person; a new one replaces
+    the old. Accepting is limited to 30 tries an hour per address.
+  - **Role changes** send the complete new set and take effect on the account's next request.
+  - **Deactivation** is permanent: every session ends, an open link dies, the row and its roles
+    stay for history and the email stays taken.
+- **Staff hierarchy**, on every admin action: never your own account, and only accounts below your
+  level (lower `hierarchy_level` is more power; members and landlords are below every staff role).
+  You grant and remove only roles below your level. One exception: a super admin may make another
+  super admin (within the cap), and change the roles of or close another super admin. Suspending,
+  viewing and the other account actions keep the strict rule. Levels are read fresh from the
+  database, not from the 60-second user cache, so a role just removed stops counting at once.
+- **Super admin cap**: at most **2** live (not deactivated) super admins, and never none. Checked
+  under a Postgres advisory lock, so two simultaneous appointments cannot both take the last place.
+- **Account actions** need a reason, kept in the audit log:
+  - **Suspend** (ACTIVE only): every session ends, live access tokens included; sign-in answers
+    `ACCOUNT_SUSPENDED`. **Reactivate** (SUSPENDED only) lets the person sign in again.
+  - **Sign out everywhere**: every session ends; the account stays usable.
+  - **Release a phone** the network gave to someone else: the number leaves the account with its
+    verification, every live code sent to it ends (a pending SMS reset code would otherwise reach
+    the new holder), every session ends, and the owner is emailed. They sign in by email and add
+    their new number with `POST /me/phone`. The number can then be registered by its new holder.
+  - **View and look up** are audited (`user.viewed`, with how the account was found).
+- **Who may do what** (`V011`):
+
+  | Role | Staff and account permissions |
+  |---|---|
+  | SUPER_ADMIN, PLATFORM_ADMIN | `staff:create`, `staff:manage-roles`, `staff:deactivate`, `user:read`, `user:suspend`, `user:reactivate`, `user:force-logout`, `user:release-phone` |
+  | SUPPORT_ADMIN | `user:read`, `user:suspend`, `user:force-logout`, `user:release-phone` |
+  | FINANCE_ADMIN, VERIFICATION_OFFICER, CASE_OFFICER | `user:read` |
 - **First super admin**: set `APP_IDENTITY_BOOTSTRAP_ADMIN_EMAIL`, `_PASSWORD`, `_FIRST_NAME`,
   `_LAST_NAME` and `_PHONE` for one start. It runs only while no super admin exists, never promotes
   an existing account, needs a policy-compliant password, and that password must be changed at
@@ -167,10 +228,13 @@ Plus the common `VALIDATION_FAILED` (400, every bad field in `errors[]`), `UNAUT
   `auth.refresh_token_reused`, `user.bootstrap_admin_created`, `user.verification_code_sent`,
   `user.email_verified`, `user.phone_verified`, `auth.password_reset_requested`,
   `auth.password_reset`, `user.contact_change_requested`, `user.email_changed`,
-  `user.phone_changed` (old and new values masked).
+  `user.phone_changed` (old and new values masked), `staff.invited`, `staff.invitation_resent`,
+  `staff.invitation_accepted`, `staff.roles_changed` (before, after, reason), `staff.deactivated`,
+  `user.viewed`, `user.suspended`, `user.reactivated`, `user.sessions_ended`, `user.phone_released`.
 - **Messages** (templates in `messages.properties`, `notification.identity.*`):
   `identity.verification_code`, `identity.email_change_code`, `identity.password_reset_code`,
-  `identity.password_changed`, `identity.email_changed`, `identity.phone_changed`.
+  `identity.password_changed`, `identity.email_changed`, `identity.phone_changed`,
+  `identity.staff_invitation`, `identity.phone_released`.
 
 ## Sobola ID
 `SBL-` + 7 random characters + 1 check character, shown as `SBL-XXXX-XXXX`.
@@ -198,6 +262,9 @@ Plus the common `VALIDATION_FAILED` (400, every bad field in `errors[]`), `UNAUT
   expiry, tries, and how it ended (`USED`, `REPLACED`, `TOO_MANY_ATTEMPTS`, `REVOKED`). A partial
   unique index allows one live code per account and purpose. `V010` also adds `CONTACT_CHANGED` to
   the refresh-token revoke reasons.
+- `staff_invitation` (`V011`): SHA-256 of each invitation token, who invited, 72-hour expiry, how it
+  ended (`ACCEPTED`, `REPLACED`, `REVOKED`). At most one open per person. `V011` also adds the eight
+  staff and account permissions and their role grants.
 
 | Role | Level | Staff |
 |---|---|---|
@@ -212,21 +279,25 @@ Plus the common `VALIDATION_FAILED` (400, every bad field in `errors[]`), `UNAUT
 `app.identity.*` (start-up): `refresh-reuse-grace` (30 s), `staff-email-domains`
 (`sobolarent.com`), `bootstrap-admin.*`, `verification-code-secret` (`VERIFICATION_CODE_SECRET`, at
 least 32 bytes; the app refuses to start without it; dev has a fallback). Changing it makes every
-live code fail, which only means asking for a new one. Runtime settings: the four session lifetimes above,
+live code fail, which only means asking for a new one. `staff-invitation-url`
+(`STAFF_INVITATION_URL`, an http(s) address without `#`; required; dev defaults to
+`http://localhost:3000/staff/invitation`). Runtime settings: the four session lifetimes above,
 `IDENTITY_MAX_SESSIONS_PER_USER` (10), `IDENTITY_LOGIN_MAX_FAILED_ATTEMPTS` (5),
 `IDENTITY_LOGIN_LOCK_MINUTES` (15), `IDENTITY_LOGIN_LOCK_MAX_MINUTES` (60),
 `IDENTITY_LOGIN_PER_IP_PER_MINUTE` (30), `IDENTITY_REGISTER_PER_IP_PER_HOUR` (30),
 `IDENTITY_REFRESH_PER_IP_PER_MINUTE` (120), `IDENTITY_CODE_RESEND_COOLDOWN_SECONDS` (60),
 `IDENTITY_CODE_MAX_SENDS_PER_HOUR` (5), `IDENTITY_CODE_MAX_SMS_PER_NUMBER_PER_DAY` (10),
-`IDENTITY_PASSWORD_FORGOT_PER_IP_PER_HOUR` (10), `IDENTITY_PASSWORD_RESET_PER_IP_PER_HOUR` (30).
+`IDENTITY_PASSWORD_FORGOT_PER_IP_PER_HOUR` (10), `IDENTITY_PASSWORD_RESET_PER_IP_PER_HOUR` (30),
+`IDENTITY_INVITATION_ACCEPT_PER_IP_PER_HOUR` (30).
 
 ## Postman
 `postman/collections/M03-identity.postman_collection.json`. Run it top to bottom: it signs up a new
 random member each run. Set `staffLogin`/`staffPassword` to also run "Login staff". The sign-up limit
 (30 an hour per address) allows about six full runs an hour; restarting the app resets it.
 
-`postman/collections/M05-identity-staff.postman_collection.json`: verification, password recovery
-and contact change. Codes are read by hand from Mailpit (http://localhost:8025) or, for SMS, the
+`postman/collections/M05-identity-staff.postman_collection.json`: verification, password recovery,
+contact change, staff and account actions (the admin folders need `staffLogin`/`staffPassword` of a
+super or platform admin). Codes are read by hand from Mailpit (http://localhost:8025) or, for SMS, the
 app log (`[LOG SMS]`), and pasted into the `emailCode`/`smsCode` variables.
 
 ## Concepts used here
@@ -240,6 +311,8 @@ app log (`[LOG SMS]`), and pasted into the `emailCode`/`smsCode` variables.
 - **CSRF**: browsers send cookies by themselves, so cookie-authenticated endpoints check the origin.
 - **HMAC vs hash**: a keyed hash cannot be brute-forced offline without the key, which is what a
   tiny secret like a 6-digit code needs.
+- **Advisory lock**: a named lock with no row behind it, held until commit; it makes "count, then
+  insert" rules such as the super admin cap safe under concurrency.
 - **Check, then consume**: `VerificationCodes.check` counts a wrong guess in its own transaction;
   `consume` uses the code up inside the transaction of the change it authorises, under a row lock,
   so a code is spent if and only if the change commits, and never twice.
