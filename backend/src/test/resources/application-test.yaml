@@ -4,6 +4,9 @@ server:
   forward-headers-strategy: native
 
 spring:
+  messages:
+    # test-messages.properties adds templates for test-only message types.
+    basename: messages,test-messages
   datasource:
     hikari:
       # Each cached test context keeps its own pool; small pools leave room for many contexts.
@@ -26,6 +29,15 @@ app:
       keys:
         - id: k1
           secret: test-only-secret-that-is-at-least-32-bytes-long
+  notifications:
+    encryption-key: dGVzdC1vbmx5LW5vdGlmaWNhdGlvbi1rZXktMzJieXQ=
+    email:
+      provider: LOG
+    sms:
+      provider: LOG
+    jobs:
+      poll-cron: "-"
+      maintenance-cron: "-"
   platform:
     jobs:
       idempotency-cleanup-cron: "-"
