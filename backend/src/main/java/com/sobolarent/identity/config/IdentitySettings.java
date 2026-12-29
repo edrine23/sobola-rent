@@ -65,6 +65,84 @@ public class IdentitySettings {
     public static final SettingDefinition<Integer> REFRESH_PER_IP_PER_MINUTE = SettingDefinition.integer(
             "IDENTITY_REFRESH_PER_IP_PER_MINUTE", 120, 1, 10_000, "Token refreshes one IP address may make per minute");
 
+    // ----- one-time codes (per account, and per phone number for SMS) -----
+
+    public static final SettingDefinition<Integer> CODE_RESEND_COOLDOWN_SECONDS = SettingDefinition.integer(
+            "IDENTITY_CODE_RESEND_COOLDOWN_SECONDS",
+            60,
+            10,
+            3600,
+            "Seconds before another code for the same purpose can be sent");
+
+    public static final SettingDefinition<Integer> CODE_MAX_SENDS_PER_HOUR = SettingDefinition.integer(
+            "IDENTITY_CODE_MAX_SENDS_PER_HOUR", 5, 1, 50, "Codes per account and purpose per hour");
+
+    public static final SettingDefinition<Integer> CODE_MAX_SMS_PER_NUMBER_PER_DAY = SettingDefinition.integer(
+            "IDENTITY_CODE_MAX_SMS_PER_NUMBER_PER_DAY",
+            10,
+            1,
+            100,
+            "Code SMS one phone number may receive per day, across accounts and purposes");
+
+    public static final SettingDefinition<Integer> PASSWORD_FORGOT_PER_IP_PER_HOUR = SettingDefinition.integer(
+            "IDENTITY_PASSWORD_FORGOT_PER_IP_PER_HOUR",
+            10,
+            1,
+            10_000,
+            "Forgot-password requests one IP address may make per hour");
+
+    public static final SettingDefinition<Integer> PASSWORD_RESET_PER_IP_PER_HOUR = SettingDefinition.integer(
+            "IDENTITY_PASSWORD_RESET_PER_IP_PER_HOUR",
+            30,
+            1,
+            10_000,
+            "Password-reset attempts one IP address may make per hour");
+
+    @Bean
+    SettingDefinition<Integer> identityCodeResendCooldownSeconds() {
+        return CODE_RESEND_COOLDOWN_SECONDS;
+    }
+
+    @Bean
+    SettingDefinition<Integer> identityCodeMaxSendsPerHour() {
+        return CODE_MAX_SENDS_PER_HOUR;
+    }
+
+    @Bean
+    SettingDefinition<Integer> identityCodeMaxSmsPerNumberPerDay() {
+        return CODE_MAX_SMS_PER_NUMBER_PER_DAY;
+    }
+
+    @Bean
+    SettingDefinition<Integer> identityPasswordForgotPerIpPerHour() {
+        return PASSWORD_FORGOT_PER_IP_PER_HOUR;
+    }
+
+    @Bean
+    SettingDefinition<Integer> identityPasswordResetPerIpPerHour() {
+        return PASSWORD_RESET_PER_IP_PER_HOUR;
+    }
+
+    @Bean
+    RateLimitPolicy passwordForgotRateLimit() {
+        return new RateLimitPolicy(
+                "password-forgot",
+                HttpMethod.POST,
+                "/api/v1/auth/password/forgot",
+                PASSWORD_FORGOT_PER_IP_PER_HOUR,
+                Duration.ofHours(1));
+    }
+
+    @Bean
+    RateLimitPolicy passwordResetRateLimit() {
+        return new RateLimitPolicy(
+                "password-reset",
+                HttpMethod.POST,
+                "/api/v1/auth/password/reset",
+                PASSWORD_RESET_PER_IP_PER_HOUR,
+                Duration.ofHours(1));
+    }
+
     @Bean
     SettingDefinition<Integer> identityMaxSessionsPerUser() {
         return MAX_SESSIONS_PER_USER;

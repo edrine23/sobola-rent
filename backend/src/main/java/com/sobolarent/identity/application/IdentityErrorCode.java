@@ -29,7 +29,19 @@ public enum IdentityErrorCode implements ErrorCode {
     /** 422. The password contains the person's name, email or phone number. */
     PASSWORD_TOO_PERSONAL,
     /** 404. Not one of my live sessions (someone else's looks the same). */
-    SESSION_NOT_FOUND;
+    SESSION_NOT_FOUND,
+    /** 422. The code is wrong; the same code may be tried again until the tries run out. */
+    VERIFICATION_CODE_INVALID,
+    /** 422. No usable code: expired, used, replaced or out of tries. Ask for a new one. */
+    VERIFICATION_CODE_EXPIRED,
+    /** 429 with Retry-After. A code was sent too recently, or too many were sent. */
+    VERIFICATION_SEND_LIMIT,
+    /** 409. Phone verification for an account that has no phone number. */
+    NO_PHONE_ON_ACCOUNT,
+    /** 422. The new email or phone is the current one. */
+    CONTACT_UNCHANGED,
+    /** 422. Staff accounts must keep an organisation email address. */
+    STAFF_EMAIL_REQUIRED;
 
     @Override
     public String code() {

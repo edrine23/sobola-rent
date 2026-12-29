@@ -16,7 +16,9 @@ class IdentityWebConfig {
                 Endpoint.post("/api/v1/auth/register"),
                 Endpoint.post("/api/v1/auth/login"),
                 Endpoint.post("/api/v1/auth/refresh"),
-                Endpoint.post("/api/v1/auth/logout"));
+                Endpoint.post("/api/v1/auth/logout"),
+                Endpoint.post("/api/v1/auth/password/forgot"),
+                Endpoint.post("/api/v1/auth/password/reset"));
     }
 
     @Bean

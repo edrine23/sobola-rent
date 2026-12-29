@@ -1,13 +1,15 @@
-# Identity (M3)
+# Identity (M3, M5)
 
 Accounts, sign-in and sessions. Module `com.sobolarent.identity`. It plugs into the platform's
-security (M2, [security.md](security.md)) by implementing `AuthenticatedUserLoader`.
+security (M2, [security.md](security.md)) by implementing `AuthenticatedUserLoader`, and sends
+its codes and alerts through `NotificationsApi` ([notifications.md](notifications.md)).
 
 | Part | What | Status |
 |---|---|---|
 | M3 A | sign-up, sign-in, refresh, sign-out, `/me`, password change, Sobola ID, first super admin (`V007`) | built |
 | M3 B | lockout, per-IP limits, sessions list, log out everywhere, 10-session cap (`V008`) | built |
-| M5 | email and phone verification, password reset, contact change, staff accounts | planned |
+| M5 A | one-time codes: email and phone verification, password reset, contact change (`V010`) | built |
+| M5 B | staff accounts and invitations, admin actions on users | planned |
 
 ## Endpoints
 
@@ -22,6 +24,13 @@ security (M2, [security.md](security.md)) by implementing `AuthenticatedUserLoad
 | `GET /api/v1/me/sessions` | any signed-in user | my devices, most recently used first: `id`, `startedAt`, `lastActiveAt`, `expiresAt`, `clientPlatform`, `userAgent`, `ipAddress` |
 | `DELETE /api/v1/me/sessions/{id}` | any signed-in user | 204: signs that device out |
 | `DELETE /api/v1/me/sessions` | any signed-in user | 204: log out everywhere, this device included |
+| `POST /api/v1/me/verification/email` and `/phone` | any signed-in user | 202 a code is on its way; 204 already verified, nothing sent |
+| `POST /api/v1/me/verification/email/confirm` and `/phone/confirm` | any signed-in user | 204; body `{"code"}`. Safe to repeat once verified |
+| `POST /api/v1/auth/password/forgot` | public | always 202; body `{"identifier"}` (email or phone) |
+| `POST /api/v1/auth/password/reset` | public | 204; body `{"identifier","code","newPassword"}`. Then sign in |
+| `POST /api/v1/me/email` | any signed-in user | 202: a code goes to the new address; body `{"password","newEmail"}` |
+| `POST /api/v1/me/phone` | any signed-in user | 202: an SMS code goes to the new number; body `{"password","newPhone"}` |
+| `POST /api/v1/me/email/confirm` and `/phone/confirm` | any signed-in user | 200 + a **new session**; body `{"code"}` |
 
 Sign-up body: `{"firstName","lastName","email","phone","password"}`. Both email and phone are
 required. Terms acceptance joins sign-up in M8.
@@ -58,6 +67,12 @@ a password change, replace the stored tokens with the ones in the answer.
 | `PASSWORD_TOO_PERSONAL` | 422 | the password contains the name, email or phone |
 | `CURRENT_PASSWORD_INCORRECT`, `PASSWORD_REUSED` | 422 | password change |
 | `ORIGIN_NOT_ALLOWED` | 403 | web refresh or sign-out from another origin |
+| `VERIFICATION_CODE_INVALID` | 422 | wrong code; try again (also a reset for an unknown account) |
+| `VERIFICATION_CODE_EXPIRED` | 422 | no usable code: expired, used, replaced or out of tries. Ask for a new one |
+| `VERIFICATION_SEND_LIMIT` | 429 + `Retry-After` | a code was sent too recently, or too many were sent |
+| `NO_PHONE_ON_ACCOUNT` | 409 | phone verification for an account without a phone |
+| `CONTACT_UNCHANGED` | 422 | the new email or phone is the current one |
+| `STAFF_EMAIL_REQUIRED` | 422 | a staff account may only move to another organisation address |
 
 Plus the common `VALIDATION_FAILED` (400, every bad field in `errors[]`), `UNAUTHENTICATED`,
 `PASSWORD_CHANGE_REQUIRED` and `RATE_LIMITED` (429 + `Retry-After`, the per-IP limits).
@@ -106,12 +121,56 @@ Plus the common `VALIDATION_FAILED` (400, every bad field in `errors[]`), `UNAUT
 - **Password change** needs the current password. It ends every session and moves the account's
   token cut-off to now, so live access tokens die too, and answers a fresh session for this
   device. It clears a forced password change.
+- **One-time codes** (6 digits, `SecureRandom`):
+  - Valid **15 minutes**, **5 tries**: the fifth wrong guess ends the code, so at most 5 guesses
+    out of a million. A malformed code (not 6 digits) is a 400 and costs no try.
+  - Stored only as **HMAC-SHA256** of `userId:purpose:code` under `VERIFICATION_CODE_SECRET`, never
+    the code. A plain hash of a 6-digit code would be reversed at once by anyone with a copy of the
+    database; the key is not in the database.
+  - A code works only for its **own account and purpose** (an email-verification code cannot reset
+    a password) and proves only the **address it was sent to**: if the account's address changed
+    since, it verifies nothing.
+  - One live code per account and purpose; a new one replaces the old (`REPLACED`).
+  - **Send limits**: 60 s between codes for one purpose, 5 an hour per account and purpose, and at
+    most 10 code SMS a day to one number across all accounts (SMS cost money and are the abuse
+    target). A wrong guess is saved in its own transaction, like a wrong password.
+  - Every code message says how long it lasts and that staff never ask for it. Codes and alerts
+    are CRITICAL messages, so they go before everything else and bypass the daily SMS cap.
+- **Sign-up** sends the first email and SMS codes. Nothing is gated on verification yet; later
+  milestones (landlord applications, payments) will ask for a verified phone.
+- **Password reset**:
+  - `forgot` always answers 202: an unknown identifier, a suspended or closed account, or a send
+    limit all silently send nothing, so it cannot be used to find out who has an account. The code
+    goes to what was typed: an email address gets an email, a phone an SMS, verified or not.
+  - `reset` checks the code **first**: before that, every answer is "code invalid", so nobody can
+    test passwords against an account or learn that it exists. Then the new password's rules
+    (policy, not personal, not the current one; a refused password keeps the code alive).
+  - A reset ends every session and moves the token cut-off (live access tokens stop too), marks the
+    channel the code went to as verified, lifts the sign-in lockout of the account's email and
+    phone, and warns the **other** channel ("your password was changed"): if a recycled SIM was
+    used to take over the account, the real owner hears about it by email.
+  - Per-IP limits: 10 `forgot` and 30 `reset` an hour.
+- **Contact change** (email or phone) in two steps:
+  - Request: the current password (throttled like sign-in), then a code goes to the **new**
+    address. Nothing changes yet, so a typo cannot lock anyone out.
+  - Confirm: the code applies the change, the new value counts as verified, the **old** address is
+    told (masked new value), every session ends (`CONTACT_CHANGED`, live access tokens included) and
+    this device gets a new session in the answer.
+  - The new value must be free (checked again at confirmation, and by the unique index if two
+    people race), not the current one, and keep members off `@sobolarent.com` and staff on it.
+  - Adding a phone to an account without one uses the same flow; nobody is warned then.
 - **First super admin**: set `APP_IDENTITY_BOOTSTRAP_ADMIN_EMAIL`, `_PASSWORD`, `_FIRST_NAME`,
   `_LAST_NAME` and `_PHONE` for one start. It runs only while no super admin exists, never promotes
   an existing account, needs a policy-compliant password, and that password must be changed at
   first sign-in: until then only `GET /me` and `POST /me/password` work. Remove the variables after.
 - **Audit**: `user.registered`, `auth.login_succeeded`, `auth.password_changed`,
-  `auth.refresh_token_reused`, `user.bootstrap_admin_created`.
+  `auth.refresh_token_reused`, `user.bootstrap_admin_created`, `user.verification_code_sent`,
+  `user.email_verified`, `user.phone_verified`, `auth.password_reset_requested`,
+  `auth.password_reset`, `user.contact_change_requested`, `user.email_changed`,
+  `user.phone_changed` (old and new values masked).
+- **Messages** (templates in `messages.properties`, `notification.identity.*`):
+  `identity.verification_code`, `identity.email_change_code`, `identity.password_reset_code`,
+  `identity.password_changed`, `identity.email_changed`, `identity.phone_changed`.
 
 ## Sobola ID
 `SBL-` + 7 random characters + 1 check character, shown as `SBL-XXXX-XXXX`.
@@ -134,6 +193,11 @@ Plus the common `VALIDATION_FAILED` (400, every bad field in `errors[]`), `UNAUT
 - `login_throttle` (`V008`): failed attempts per SHA-256 of the typed identifier (or `reauth:<user>`),
   the lock count and `locked_until`. Deleted on success.
 - `V008` also gives `idempotency_key.user_id` its foreign key to `user_account`.
+- `verification_code` (`V010`): one row per code **sent**, kept after use because the send limits
+  count them: account, purpose, channel, target (the canonical address it went to), the HMAC,
+  expiry, tries, and how it ended (`USED`, `REPLACED`, `TOO_MANY_ATTEMPTS`, `REVOKED`). A partial
+  unique index allows one live code per account and purpose. `V010` also adds `CONTACT_CHANGED` to
+  the refresh-token revoke reasons.
 
 | Role | Level | Staff |
 |---|---|---|
@@ -146,16 +210,24 @@ Plus the common `VALIDATION_FAILED` (400, every bad field in `errors[]`), `UNAUT
 
 ## Settings
 `app.identity.*` (start-up): `refresh-reuse-grace` (30 s), `staff-email-domains`
-(`sobolarent.com`), `bootstrap-admin.*`. Runtime settings: the four session lifetimes above,
+(`sobolarent.com`), `bootstrap-admin.*`, `verification-code-secret` (`VERIFICATION_CODE_SECRET`, at
+least 32 bytes; the app refuses to start without it; dev has a fallback). Changing it makes every
+live code fail, which only means asking for a new one. Runtime settings: the four session lifetimes above,
 `IDENTITY_MAX_SESSIONS_PER_USER` (10), `IDENTITY_LOGIN_MAX_FAILED_ATTEMPTS` (5),
 `IDENTITY_LOGIN_LOCK_MINUTES` (15), `IDENTITY_LOGIN_LOCK_MAX_MINUTES` (60),
 `IDENTITY_LOGIN_PER_IP_PER_MINUTE` (30), `IDENTITY_REGISTER_PER_IP_PER_HOUR` (30),
-`IDENTITY_REFRESH_PER_IP_PER_MINUTE` (120).
+`IDENTITY_REFRESH_PER_IP_PER_MINUTE` (120), `IDENTITY_CODE_RESEND_COOLDOWN_SECONDS` (60),
+`IDENTITY_CODE_MAX_SENDS_PER_HOUR` (5), `IDENTITY_CODE_MAX_SMS_PER_NUMBER_PER_DAY` (10),
+`IDENTITY_PASSWORD_FORGOT_PER_IP_PER_HOUR` (10), `IDENTITY_PASSWORD_RESET_PER_IP_PER_HOUR` (30).
 
 ## Postman
 `postman/collections/M03-identity.postman_collection.json`. Run it top to bottom: it signs up a new
 random member each run. Set `staffLogin`/`staffPassword` to also run "Login staff". The sign-up limit
 (30 an hour per address) allows about six full runs an hour; restarting the app resets it.
+
+`postman/collections/M05-identity-staff.postman_collection.json`: verification, password recovery
+and contact change. Codes are read by hand from Mailpit (http://localhost:8025) or, for SMS, the
+app log (`[LOG SMS]`), and pasted into the `emailCode`/`smsCode` variables.
 
 ## Concepts used here
 - **Role vs relationship**: a role is platform-wide ("may create properties"); a relationship is
@@ -166,3 +238,8 @@ random member each run. Set `staffLogin`/`staffPassword` to also run "Login staf
 - **Pessimistic lock** (`SELECT … FOR UPDATE`) on the presented refresh token: concurrent refreshes
   queue instead of racing.
 - **CSRF**: browsers send cookies by themselves, so cookie-authenticated endpoints check the origin.
+- **HMAC vs hash**: a keyed hash cannot be brute-forced offline without the key, which is what a
+  tiny secret like a 6-digit code needs.
+- **Check, then consume**: `VerificationCodes.check` counts a wrong guess in its own transaction;
+  `consume` uses the code up inside the transaction of the change it authorises, under a row lock,
+  so a code is spent if and only if the change commits, and never twice.

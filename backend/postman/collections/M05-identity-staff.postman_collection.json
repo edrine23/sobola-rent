@@ -1,0 +1,1163 @@
+{
+  "info": {
+    "_postman_id": "9c2d4e6f-0a1b-4c3d-8e5f-6a7b8c9d0e05",
+    "name": "M05 Identity: verification, recovery and staff",
+    "description": "Milestone M5. Part A: verifying email and phone with 6-digit codes, forgotten passwords, and changing email or phone. Staff and admin requests come with part B. Run the whole collection top to bottom: 'Register member' creates a new member each run. Email codes are read from Mailpit (http://localhost:8025, set mailpitUrl if elsewhere); without Mailpit paste them into emailCode. SMS go to the app log ([LOG SMS]): paste a code into smsCode to run the SMS confirm requests, otherwise they are skipped. Import with sobola-rent.local.postman_environment.json and select that environment. Start the app with `docker compose up -d` then `./mvnw spring-boot:run -Dspring-boot.run.profiles=dev` in backend/.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{accessToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-050000000001",
+          "name": "Register member",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "register"
+              ]
+            },
+            "description": "Signs up a NEW member each run (random email and phone) and saves the session. Sign-up also sends the first email and SMS verification codes.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"{{memberFirstName}}\",\n  \"lastName\": \"Akello\",\n  \"email\": \"{{memberEmail}}\",\n  \"phone\": \"{{memberPhone}}\",\n  \"password\": \"{{memberPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const n = Math.floor(Math.random() * 1e8).toString().padStart(8, '0');",
+                  "pm.environment.set('memberFirstName', 'Jane');",
+                  "pm.environment.set('memberEmail', 'jane.' + n + '@example.com');",
+                  "pm.environment.set('memberPhone', '07' + n);",
+                  "pm.environment.set('memberPassword', 'purple-tractor-eats-mangoes');",
+                  "pm.environment.set('emailCode', '');",
+                  "pm.environment.set('smsCode', '');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.environment.set('accessToken', body.accessToken);",
+                  "pm.environment.set('refreshToken', body.refreshToken);",
+                  "pm.environment.set('userId', body.user.id);",
+                  "pm.environment.set('memberLogin', pm.environment.get('memberEmail'));",
+                  "pm.test('nothing verified yet', () => pm.expect(body.user.emailVerified).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Me / Verification",
+      "item": [
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-050000000002",
+          "name": "Send email code (429 too soon after sign-up)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/me/verification/email",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "verification",
+                "email"
+              ]
+            },
+            "description": "Sign-up sent a code seconds ago: the 60-second wait between codes applies."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('429 Too Many Requests', () => pm.response.to.have.status(429));",
+                  "pm.test('code is VERIFICATION_SEND_LIMIT', () => pm.expect(pm.response.json().code).to.eql('VERIFICATION_SEND_LIMIT'));",
+                  "pm.test('says when to retry', () => pm.expect(pm.response.headers.get('Retry-After')).to.be.ok);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-050000000003",
+          "name": "Verify email (400 not 6 digits)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/me/verification/email/confirm",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "verification",
+                "email",
+                "confirm"
+              ]
+            },
+            "description": "A malformed code is refused before it is checked, so it costs no try.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"12ab\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+                  "pm.test('code is VALIDATION_FAILED', () => pm.expect(pm.response.json().code).to.eql('VALIDATION_FAILED'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-050000000004",
+          "name": "Verify email (422 wrong code)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/me/verification/email/confirm",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "verification",
+                "email",
+                "confirm"
+              ]
+            },
+            "description": "A wrong code uses one of the 5 tries.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"{{wrongCode}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Reads the newest code sent to this address from Mailpit (docker compose). Without Mailpit,",
+                  "// paste the code from the email into the emailCode variable by hand.",
+                  "const to = pm.environment.get('memberEmail');",
+                  "const mailpit = pm.environment.get('mailpitUrl') || 'http://localhost:8025';",
+                  "pm.sendRequest(mailpit + '/api/v1/search?limit=1&query=' + encodeURIComponent('to:\"' + to + '\"'), (err, res) => {",
+                  "    const found = !err && res.code === 200 ? res.json().messages || [] : [];",
+                  "    if (found.length === 0) { console.log('No email to ' + to + ' in Mailpit; using emailCode as set'); return; }",
+                  "    pm.sendRequest(mailpit + '/api/v1/message/' + found[0].ID, (err2, msg) => {",
+                  "        const match = !err2 && /\\b(\\d{6})\\b/.exec(msg.json().Text || '');",
+                  "        if (match) pm.environment.set('emailCode', match[1]);",
+                  "    });",
+                  "});",
+                  "pm.environment.set('wrongCode', pm.environment.get('emailCode') === '000000' ? '111111' : '000000');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('422 Unprocessable', () => pm.response.to.have.status(422));",
+                  "pm.test('code is VERIFICATION_CODE_INVALID', () => pm.expect(pm.response.json().code).to.eql('VERIFICATION_CODE_INVALID'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-050000000005",
+          "name": "Verify email",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/me/verification/email/confirm",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "verification",
+                "email",
+                "confirm"
+              ]
+            },
+            "description": "With the code from the sign-up email (read from Mailpit, or paste it into emailCode).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"{{emailCode}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Reads the newest code sent to this address from Mailpit (docker compose). Without Mailpit,",
+                  "// paste the code from the email into the emailCode variable by hand.",
+                  "const to = pm.environment.get('memberEmail');",
+                  "const mailpit = pm.environment.get('mailpitUrl') || 'http://localhost:8025';",
+                  "pm.sendRequest(mailpit + '/api/v1/search?limit=1&query=' + encodeURIComponent('to:\"' + to + '\"'), (err, res) => {",
+                  "    const found = !err && res.code === 200 ? res.json().messages || [] : [];",
+                  "    if (found.length === 0) { console.log('No email to ' + to + ' in Mailpit; using emailCode as set'); return; }",
+                  "    pm.sendRequest(mailpit + '/api/v1/message/' + found[0].ID, (err2, msg) => {",
+                  "        const match = !err2 && /\\b(\\d{6})\\b/.exec(msg.json().Text || '');",
+                  "        if (match) pm.environment.set('emailCode', match[1]);",
+                  "    });",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('204 No Content', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-050000000006",
+          "name": "Send email code (204 already verified)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/me/verification/email",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "verification",
+                "email"
+              ]
+            },
+            "description": "Nothing is sent for an already verified email."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('204 No Content', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-050000000007",
+          "name": "Verify phone (needs smsCode)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/me/verification/phone/confirm",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "verification",
+                "phone",
+                "confirm"
+              ]
+            },
+            "description": "With the code from the sign-up SMS. In dev SMS go to the app log: paste the code into smsCode, otherwise this request is skipped.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"{{smsCode}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// SMS go to the app log in dev ([LOG SMS]). Paste the code into smsCode to run this request.",
+                  "if (!pm.environment.get('smsCode')) { console.log('smsCode not set: skipped'); pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('204 No Content', () => pm.response.to.have.status(204));",
+                  "pm.environment.set('smsCode', '');"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-050000000008",
+          "name": "Me: email verified",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me"
+              ]
+            },
+            "description": "The profile shows the result."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('email verified', () => pm.expect(pm.response.json().emailVerified).to.eql(true));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-050000000009",
+          "name": "Send phone code (401 without token)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/me/verification/phone",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "verification",
+                "phone"
+              ]
+            },
+            "description": "Verification needs a session.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 Unauthorized', () => pm.response.to.have.status(401));",
+                  "pm.test('code is UNAUTHENTICATED', () => pm.expect(pm.response.json().code).to.eql('UNAUTHENTICATED'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Password recovery",
+      "item": [
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-050000000010",
+          "name": "Forgot password (202 unknown account)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/password/forgot",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "password",
+                "forgot"
+              ]
+            },
+            "description": "Same answer for an account that does not exist: the endpoint cannot be used to find out who has an account.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"nobody.{{$timestamp}}@example.com\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('202 Accepted', () => pm.response.to.have.status(202));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-050000000011",
+          "name": "Forgot password",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/password/forgot",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "password",
+                "forgot"
+              ]
+            },
+            "description": "An email address gets the code by email, a phone number by SMS.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"{{memberEmail}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('202 Accepted', () => pm.response.to.have.status(202));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-050000000012",
+          "name": "Reset password (422 wrong code)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/password/reset",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "password",
+                "reset"
+              ]
+            },
+            "description": "A wrong code uses one try; the password does not change.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"{{memberEmail}}\",\n  \"code\": \"{{wrongCode}}\",\n  \"newPassword\": \"seven-blue-boda-bodas-at-dawn\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Reads the newest code sent to this address from Mailpit (docker compose). Without Mailpit,",
+                  "// paste the code from the email into the emailCode variable by hand.",
+                  "const to = pm.environment.get('memberEmail');",
+                  "const mailpit = pm.environment.get('mailpitUrl') || 'http://localhost:8025';",
+                  "pm.sendRequest(mailpit + '/api/v1/search?limit=1&query=' + encodeURIComponent('to:\"' + to + '\"'), (err, res) => {",
+                  "    const found = !err && res.code === 200 ? res.json().messages || [] : [];",
+                  "    if (found.length === 0) { console.log('No email to ' + to + ' in Mailpit; using emailCode as set'); return; }",
+                  "    pm.sendRequest(mailpit + '/api/v1/message/' + found[0].ID, (err2, msg) => {",
+                  "        const match = !err2 && /\\b(\\d{6})\\b/.exec(msg.json().Text || '');",
+                  "        if (match) pm.environment.set('emailCode', match[1]);",
+                  "    });",
+                  "});",
+                  "pm.environment.set('wrongCode', pm.environment.get('emailCode') === '000000' ? '111111' : '000000');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('422 Unprocessable', () => pm.response.to.have.status(422));",
+                  "pm.test('code is VERIFICATION_CODE_INVALID', () => pm.expect(pm.response.json().code).to.eql('VERIFICATION_CODE_INVALID'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-050000000013",
+          "name": "Reset password",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/password/reset",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "password",
+                "reset"
+              ]
+            },
+            "description": "With the code from the reset email (read from Mailpit, or paste it into emailCode). Every session ends; the phone gets a 'password changed' SMS.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"{{memberEmail}}\",\n  \"code\": \"{{emailCode}}\",\n  \"newPassword\": \"seven-blue-boda-bodas-at-dawn\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Reads the newest code sent to this address from Mailpit (docker compose). Without Mailpit,",
+                  "// paste the code from the email into the emailCode variable by hand.",
+                  "const to = pm.environment.get('memberEmail');",
+                  "const mailpit = pm.environment.get('mailpitUrl') || 'http://localhost:8025';",
+                  "pm.sendRequest(mailpit + '/api/v1/search?limit=1&query=' + encodeURIComponent('to:\"' + to + '\"'), (err, res) => {",
+                  "    const found = !err && res.code === 200 ? res.json().messages || [] : [];",
+                  "    if (found.length === 0) { console.log('No email to ' + to + ' in Mailpit; using emailCode as set'); return; }",
+                  "    pm.sendRequest(mailpit + '/api/v1/message/' + found[0].ID, (err2, msg) => {",
+                  "        const match = !err2 && /\\b(\\d{6})\\b/.exec(msg.json().Text || '');",
+                  "        if (match) pm.environment.set('emailCode', match[1]);",
+                  "    });",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('204 No Content', () => pm.response.to.have.status(204));",
+                  "pm.environment.set('memberPassword', 'seven-blue-boda-bodas-at-dawn');"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-050000000014",
+          "name": "Me (401 old token after reset)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me"
+              ]
+            },
+            "description": "The reset ended every session, live access tokens included (a token issued in the same second may survive)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 Unauthorized', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-050000000015",
+          "name": "Login with the new password",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Signs in again and saves the new session.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"{{memberEmail}}\",\n  \"password\": \"{{memberPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.environment.set('accessToken', pm.response.json().accessToken);",
+                  "pm.environment.set('refreshToken', pm.response.json().refreshToken);",
+                  "pm.test('has a session', () => pm.expect(pm.response.json().accessToken).to.be.a('string'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Contact details",
+      "item": [
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-050000000016",
+          "name": "Change email (422 wrong password)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/me/email",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "email"
+              ]
+            },
+            "description": "The current password is required (wrong ones are limited like sign-in).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"password\": \"not-my-password-at-all\",\n  \"newEmail\": \"{{newEmail}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.environment.set('newEmail', 'new.' + pm.environment.get('memberEmail'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('422 Unprocessable', () => pm.response.to.have.status(422));",
+                  "pm.test('code is CURRENT_PASSWORD_INCORRECT', () => pm.expect(pm.response.json().code).to.eql('CURRENT_PASSWORD_INCORRECT'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-050000000017",
+          "name": "Change email (422 staff address)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/me/email",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "email"
+              ]
+            },
+            "description": "Members cannot move to @sobolarent.com addresses.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"password\": \"{{memberPassword}}\",\n  \"newEmail\": \"jane.akello@sobolarent.com\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('422 Unprocessable', () => pm.response.to.have.status(422));",
+                  "pm.test('code is STAFF_EMAIL_NOT_ALLOWED', () => pm.expect(pm.response.json().code).to.eql('STAFF_EMAIL_NOT_ALLOWED'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-050000000018",
+          "name": "Change email: send a code",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/me/email",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "email"
+              ]
+            },
+            "description": "A code goes to the NEW address; nothing changes until it is confirmed.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"password\": \"{{memberPassword}}\",\n  \"newEmail\": \"{{newEmail}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('202 Accepted', () => pm.response.to.have.status(202));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-050000000019",
+          "name": "Change email: confirm",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/me/email/confirm",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "email",
+                "confirm"
+              ]
+            },
+            "description": "With the code sent to the new address (read from Mailpit, or paste it into emailCode). Answers a NEW session; the old address is told.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"{{emailCode}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Reads the newest code sent to this address from Mailpit (docker compose). Without Mailpit,",
+                  "// paste the code from the email into the emailCode variable by hand.",
+                  "const to = pm.environment.get('newEmail');",
+                  "const mailpit = pm.environment.get('mailpitUrl') || 'http://localhost:8025';",
+                  "pm.sendRequest(mailpit + '/api/v1/search?limit=1&query=' + encodeURIComponent('to:\"' + to + '\"'), (err, res) => {",
+                  "    const found = !err && res.code === 200 ? res.json().messages || [] : [];",
+                  "    if (found.length === 0) { console.log('No email to ' + to + ' in Mailpit; using emailCode as set'); return; }",
+                  "    pm.sendRequest(mailpit + '/api/v1/message/' + found[0].ID, (err2, msg) => {",
+                  "        const match = !err2 && /\\b(\\d{6})\\b/.exec(msg.json().Text || '');",
+                  "        if (match) pm.environment.set('emailCode', match[1]);",
+                  "    });",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.environment.set('accessToken', body.accessToken);",
+                  "pm.environment.set('refreshToken', body.refreshToken);",
+                  "pm.environment.set('memberEmail', body.user.email);",
+                  "pm.environment.set('memberLogin', body.user.email);",
+                  "pm.test('email changed and verified', () => { pm.expect(body.user.email).to.eql(pm.environment.get('newEmail')); pm.expect(body.user.emailVerified).to.eql(true); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-050000000020",
+          "name": "Change phone: send a code",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/me/phone",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "phone"
+              ]
+            },
+            "description": "An SMS code goes to the NEW number (in dev: the app log).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"password\": \"{{memberPassword}}\",\n  \"newPhone\": \"{{newPhone}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.environment.set('newPhone', '070' + Math.floor(Math.random() * 1e7).toString().padStart(7, '0'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('202 Accepted', () => pm.response.to.have.status(202));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-050000000021",
+          "name": "Change phone: confirm (needs smsCode)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/me/phone/confirm",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "phone",
+                "confirm"
+              ]
+            },
+            "description": "Paste the code from the app log ([LOG SMS] to the new number) into smsCode, otherwise this request is skipped.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"{{smsCode}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// SMS go to the app log in dev ([LOG SMS]). Paste the code into smsCode to run this request.",
+                  "if (!pm.environment.get('smsCode')) { console.log('smsCode not set: skipped'); pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.environment.set('accessToken', pm.response.json().accessToken);",
+                  "pm.environment.set('refreshToken', pm.response.json().refreshToken);",
+                  "pm.environment.set('smsCode', '');",
+                  "pm.test('phone verified', () => pm.expect(pm.response.json().user.phoneVerified).to.eql(true));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-050000000022",
+          "name": "Change email (401 without token)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/me/email",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "email"
+              ]
+            },
+            "description": "Contact changes need a session.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"password\": \"x\",\n  \"newEmail\": \"a@example.com\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 Unauthorized', () => pm.response.to.have.status(401));",
+                  "pm.test('code is UNAUTHENTICATED', () => pm.expect(pm.response.json().code).to.eql('UNAUTHENTICATED'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
