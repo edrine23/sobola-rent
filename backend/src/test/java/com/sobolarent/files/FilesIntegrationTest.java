@@ -350,6 +350,28 @@ class FilesIntegrationTest extends AbstractIntegrationTest {
         assertThat(text(view, "links.url")).isNotNull();
     }
 
+    @Test
+    void aPendingUploadWhoseBytesAreGoneIsDeletedNotRetriedForever() {
+        scanner.setAvailable(false);
+        UUID id;
+        try {
+            id = UUID.fromString(text(uploaded(owner, "KYC_DOCUMENT", pdf(2000)), "id"));
+        } finally {
+            scanner.setAvailable(true);
+        }
+        store.delete(storageKey(id) + "/main");
+
+        maintainFiles.handle();
+
+        assertThat(ownerJdbc()
+                        .queryForObject(
+                                "SELECT deleted_at IS NOT NULL FROM sobola_rent.stored_file WHERE id = ?",
+                                Boolean.class,
+                                id))
+                .isTrue();
+        assertThat(status(client.get("/api/v1/files/" + id, owner.token()))).isEqualTo(404);
+    }
+
     // ----- sensitive documents -----
 
     @Test

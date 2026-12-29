@@ -13,6 +13,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -96,7 +97,16 @@ public class MaintainFiles {
             }
             MalwareScanner.Verdict verdict;
             try {
-                byte[] bytes = store.get(file.mainKey()).orElse(new byte[0]);
+                Optional<byte[]> stored = store.get(file.mainKey());
+                if (stored.isEmpty()) {
+                    // The bytes are gone, so the upload can never be used: delete it rather than
+                    // retry it forever (or call nothing "clean").
+                    transaction.executeWithoutResult(
+                            status -> files.findById(id).ifPresent(current -> current.delete(clock.now())));
+                    log.warn("Pending file {} has no stored bytes; deleted", id);
+                    continue;
+                }
+                byte[] bytes = stored.get();
                 verdict = scanner.scan(file.isSealed() ? crypto.open(bytes, id, StoredFile.MAIN) : bytes);
             } catch (ScannerUnavailableException | StorageUnavailableException ex) {
                 transaction.executeWithoutResult(
