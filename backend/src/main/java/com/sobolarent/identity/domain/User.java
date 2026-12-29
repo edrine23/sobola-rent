@@ -63,6 +63,10 @@ public class User {
     @Column(name = "phone_verified_at")
     private Instant phoneVerifiedAt;
 
+    /** The profile photo, a file of the files module (M6); null when none. */
+    @Column(name = "photo_file_id")
+    private UUID photoFileId;
+
     /** Optimistic locking: two concurrent status changes cannot silently overwrite each other. */
     @Version
     @Column(name = "version", nullable = false)
@@ -218,6 +222,20 @@ public class User {
     }
 
     /** As {@link #changeEmail}; also adds a phone to an account that had none. */
+    /** @return the photo it replaces, for the caller to release; null when there was none */
+    public UUID changePhoto(UUID fileId) {
+        UUID previous = photoFileId;
+        photoFileId = Objects.requireNonNull(fileId, "fileId");
+        return previous;
+    }
+
+    /** @return the photo removed, for the caller to release; null when there was none */
+    public UUID removePhoto() {
+        UUID previous = photoFileId;
+        photoFileId = null;
+        return previous;
+    }
+
     public void changePhone(String newPhone, Instant at) {
         this.phone = Objects.requireNonNull(newPhone, "newPhone");
         this.phoneVerifiedAt = Objects.requireNonNull(at, "at");

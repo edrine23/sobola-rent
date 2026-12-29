@@ -19,7 +19,8 @@ its codes and alerts through `NotificationsApi` ([notifications.md](notification
 | `POST /api/v1/auth/login` | public | 200 + session. `identifier` = email or Ugandan phone, any spelling |
 | `POST /api/v1/auth/refresh` | public (the refresh token is the proof) | 200 + new session tokens |
 | `POST /api/v1/auth/logout` | public (the refresh token is the proof) | 204, safe to repeat |
-| `GET /api/v1/me` | any signed-in user | profile, roles, permissions, `mustChangePassword` |
+| `GET /api/v1/me` | any signed-in user | profile, roles, permissions, `mustChangePassword`, `photo` (links, or null) |
+| `PUT /api/v1/me/photo`, `DELETE /api/v1/me/photo` | any signed-in user | set or remove my profile photo (M6, see [files](files.md)) |
 | `POST /api/v1/me/password` | any signed-in user | 200 + a **new session**; body `{"currentPassword","newPassword"}` |
 | `GET /api/v1/me/sessions` | any signed-in user | my devices, most recently used first: `id`, `startedAt`, `lastActiveAt`, `expiresAt`, `clientPlatform`, `userAgent`, `ipAddress` |
 | `DELETE /api/v1/me/sessions/{id}` | any signed-in user | 204: signs that device out |

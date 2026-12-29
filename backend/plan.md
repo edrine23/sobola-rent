@@ -53,8 +53,8 @@ apart. The system runs as one container behind Caddy on EC2 `af-south-1`.
 ```
 platform ◄── every module
 notifications ◄── identity, tenancy, subscriptions, … (they call NotificationsApi; ADR 0002)
-identity ◄── files, verification, legal, payments, subscriptions, landlords, …
-files ◄── identity (profile photo), verification, landlords, listings, maintenance
+identity ◄── verification, legal, payments, subscriptions, landlords, …
+files ◄── identity (profile photo), verification, landlords, listings, maintenance (files → platform only; ADR 0003)
 payments ◄── subscriptions, rent
 subscriptions ◄── landlords, properties, listings
 properties ◄── listings, tenancy, maintenance
@@ -73,7 +73,7 @@ Status: ⬜ not started · 🟨 in progress · ✅ done
 | M3 | Identity A: accounts and sessions | identity | ✅ | `M03-identity` |
 | M4 | Notifications | notifications | ✅ | `M04-notifications` |
 | M5 | Identity B: verification, recovery, staff | identity | ✅ | `M05-identity-staff` |
-| M6 | Files | files | ⬜ | `M06-files` |
+| M6 | Files | files | ✅ | `M06-files` |
 | M7 | Identity verification (NIN / KYC) | verification | ⬜ | `M07-verification` |
 | M8 | Legal | legal | ⬜ | `M08-legal` |
 | M9 | Payments core | payments | ⬜ | `M09-payments` |
@@ -236,7 +236,7 @@ Part B (staff and admin actions on users):
 - [x] Tests: staff, account actions and super admin cap integration tests (hierarchy, 401/403, each rule)
 - [x] Postman part B with 403 hierarchy cases
 
-### M6: Files ⬜
+### M6: Files ✅
 **OLD:** `feature/files/**`, `infrastructure/{storage,antivirus,media}`, `V10__files.sql`, `docs/features/files.md`, `docs/runbooks/files-s3.md`
 - Endpoints:
   - `POST /files`
@@ -251,7 +251,11 @@ Part B (staff and admin actions on users):
   - Unattached uploads are deleted after 24 h.
   - Per user: 30 uploads per hour and 200 MB.
   - Other modules grant access by implementing `FileAccessPolicy` (deny by default).
-- [ ] Storage: LOCAL (dev/test) and S3. Scanners: DEV (EICAR only) and CLAMAV
+- [x] Storage: LOCAL (dev/test) and S3. Scanners: DEV (EICAR only) and CLAMAV
+- [x] Endpoints and rules above; profile photo in identity through `FilesApi`; `GET /me` shows `photo`
+- [x] Migrations `V012__files_storage` (`stored_file`, `file:read-sensitive` for SUPER_ADMIN and VERIFICATION_OFFICER) and `V013__identity_profile_photo`
+- [x] Tests: files integration (each rule, 401/404), crypto, ClamAV protocol, images, LOCAL and S3 stores
+- [x] Postman `M06-files`
 - **Postman `M06-files`:** upload (form-data), metadata, signed content link, profile photo, rejection cases (bad type, EICAR, quota)
 
 ### M7: Identity verification (NIN / KYC) ⬜
@@ -450,3 +454,4 @@ Part B (staff and admin actions on users):
 | 2026-12-29 | M4 done in one PR. **Direction changed:** notifications depends on platform only and other modules call `NotificationsApi.send` in their transaction; no event listener (a cycle with identity, and codes would sit unencrypted in the event table). ADR 0002. Text is rendered from `messages.properties` keys `notification.<type>.sms|email.subject|email.body` when queued. Added `spring-boot-starter-mail`. `notification:read` for SUPER_ADMIN, PLATFORM_ADMIN and SUPPORT_ADMIN; the admin view applies the staff hierarchy (levels via `AuthenticatedUserLoader`) and audits every look (`notification.log_viewed`), unlike the old code. The list is paged (`PageResponse`) instead of the old `?limit=`. Setting renamed `NOTIFICATIONS_SMS_DAILY_CAP`. Table `outbound_message` (singular). `@EnableAsync` is now on in the platform. |
 | 2026-12-29 | M5 split into two PRs: A (one-time codes: verification, password recovery, contact change, `V010`) and B (staff and admin actions on users). Part A ports the old rules (6 digits, HMAC under `VERIFICATION_CODE_SECRET`, 15 min, 5 tries, 60 s / 5 an hour / 10 SMS a day per number, silent `forgot`, code checked before anything in `reset`). Differences from the old code: a reset and a confirmed contact change also move the token cut-off, so live access tokens stop at once (the old code only revoked refresh tokens); settings renamed `IDENTITY_CODE_*` and `IDENTITY_PASSWORD_*_PER_IP_PER_HOUR`; templates are `messages.properties` keys. identity now declares `allowedDependencies = "notifications"`. The app refuses to start without a 32-byte `VERIFICATION_CODE_SECRET` (dev has a fallback). |
 | 2026-12-29 | M5 done with part B (`V011__identity_staff`). Permissions as approved: SUPER_ADMIN and PLATFORM_ADMIN get all eight (`staff:create`, `staff:manage-roles`, `staff:deactivate`, `user:read`, `user:suspend`, `user:reactivate`, `user:force-logout`, `user:release-phone`); SUPPORT_ADMIN `user:read`, suspend, force-logout and release-phone; FINANCE_ADMIN, VERIFICATION_OFFICER and CASE_OFFICER `user:read`. Differences from the old code: viewing and looking up an account apply the staff hierarchy too (the old code let any `user:read` holder see anyone); suspend, deactivate, release-phone and force-logout also move the token cut-off, so live access tokens stop at once; actor levels are read from the database on every action. The staff list stays visible to every `user:read` holder. Accepting an invitation is limited to 30 an hour per address (new). Audit `user.sessions_revoked` is now `user.sessions_ended`. |
+| 2026-12-29 | M6 done (`V012__files_storage`, `V013__identity_profile_photo`). Approved: AWS SDK v2 S3 (Apache 4 client) and TwelveMonkeys JPEG/WebP; `files` depends on `platform` only and `identity` on `files` (ADR 0003, removing the cycle in the diagram); `file:read-sensitive` for SUPER_ADMIN and VERIFICATION_OFFICER. `apache5-client` is excluded from the S3 dependency so Spring's `RestClient` keeps its client (no hidden retries on SMS calls). Differences from the old code: table `stored_file` (was `files`) with `sealed` (was `encrypted`); settings renamed `FILES_*`; the jobs use JPA, not plain SQL, on the same table; an empty upload is 400 (was 422). |

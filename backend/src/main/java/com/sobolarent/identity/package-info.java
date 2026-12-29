@@ -7,7 +7,9 @@
  *
  * <p>See {@code docs/features/identity.md}.
  */
-@ApplicationModule(displayName = "Identity", allowedDependencies = "notifications")
+@ApplicationModule(
+        displayName = "Identity",
+        allowedDependencies = {"notifications", "files"})
 package com.sobolarent.identity;
 
 import org.springframework.modulith.ApplicationModule;

@@ -32,6 +32,16 @@ app:
   identity:
     verification-code-secret: test-only-verification-code-secret-at-least-32-bytes
     staff-invitation-url: https://app.example.test/staff/invitation
+  files:
+    encryption-key: dGVzdC1vbmx5LWZpbGUtZW5jcnlwdGlvbi1rZXktMzI=
+    jobs:
+      maintenance-cron: "-"
+  storage:
+    store: LOCAL
+    local:
+      root: target/test-files
+  antivirus:
+    provider: DEV
   notifications:
     encryption-key: dGVzdC1vbmx5LW5vdGlmaWNhdGlvbi1rZXktMzJieXQ=
     email:
