@@ -7,6 +7,7 @@ import net.javacrumbs.shedlock.spring.annotation.EnableSchedulerLock;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.annotation.EnableAsync;
 import org.springframework.scheduling.annotation.EnableScheduling;
 
 /**
@@ -19,9 +20,13 @@ import org.springframework.scheduling.annotation.EnableScheduling;
  *
  * <p>Each job's cron is a property; the test profile sets it to {@code -} (off), and tests call the
  * job method directly.
+ *
+ * <p>{@code @Async} methods (such as the notification attempt right after commit) run on Spring
+ * Boot's {@code applicationTaskExecutor}.
  */
 @Configuration(proxyBeanMethods = false)
 @EnableScheduling
+@EnableAsync
 @EnableSchedulerLock(defaultLockAtMostFor = "PT10M")
 class SchedulingConfig {
 

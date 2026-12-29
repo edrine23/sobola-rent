@@ -25,6 +25,9 @@ public final class Permissions {
     public static final String SETTINGS_MANAGE = "settings:manage";
     public static final String AUDIT_READ = "audit:read";
 
+    // ----- notifications (M4) -----
+    public static final String NOTIFICATION_READ = "notification:read";
+
     static final Pattern FORMAT = Pattern.compile("[a-z]+(-[a-z]+)*:[a-z]+(-[a-z]+)*");
     private static final Set<String> ALL = collect();
 
