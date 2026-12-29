@@ -52,7 +52,8 @@ apart. The system runs as one container behind Caddy on EC2 `af-south-1`.
 
 ```
 platform ◄── every module
-identity ◄── notifications, files, verification, legal, payments, subscriptions, landlords, …
+notifications ◄── identity, tenancy, subscriptions, … (they call NotificationsApi; ADR 0002)
+identity ◄── files, verification, legal, payments, subscriptions, landlords, …
 files ◄── identity (profile photo), verification, landlords, listings, maintenance
 payments ◄── subscriptions, rent
 subscriptions ◄── landlords, properties, listings
@@ -70,7 +71,7 @@ Status: ⬜ not started · 🟨 in progress · ✅ done
 | M1 | Platform foundation | platform | ✅ | `M01-platform` |
 | M2 | Security skeleton | platform.security | ✅ | (in `M03`) |
 | M3 | Identity A: accounts and sessions | identity | ✅ | `M03-identity` |
-| M4 | Notifications | notifications | ⬜ | `M04-notifications` |
+| M4 | Notifications | notifications | ✅ | `M04-notifications` |
 | M5 | Identity B: verification, recovery, staff | identity | ⬜ | `M05-identity-staff` |
 | M6 | Files | files | ⬜ | `M06-files` |
 | M7 | Identity verification (NIN / KYC) | verification | ⬜ | `M07-verification` |
@@ -180,7 +181,7 @@ a Postman collection, and this file updated. Large milestones may ship as severa
 - [x] Postman `M03-identity`
 - **Postman `M03-identity`:** Auth (register, login member, login staff, refresh, logout), Me, error cases (401, 409 duplicate, 422 weak password, 429 lockout), Sessions
 
-### M4: Notifications ⬜
+### M4: Notifications ✅
 **Goal:** reliable email and SMS. This is now a module, not infrastructure.
 **OLD:** `infrastructure/notification/**` (`OutboxStore`, `OutboxDispatcher`, `OutboxJobs`, `Notifications`, `MessageLog`), `V9__notifications.sql`, `docs/features/notifications.md`
 - Endpoints: `GET /admin/users/{id}/messages`
@@ -190,9 +191,11 @@ a Postman collection, and this file updated. Large milestones may ship as severa
   - CRITICAL messages go before NORMAL. Every message expires (3 days at most). Up to 8 retries.
   - Daily SMS cap of 2,000, which CRITICAL messages bypass.
   - Payloads are encrypted with AES-GCM. History is kept 90 days.
-- [ ] `NotificationsApi.send(...)` plus a listener for module events. Templates come from `messages_en.properties`
-- [ ] Senders: SMTP (SES in prod, Mailpit in dev), Africa's Talking, and LOG (dev/test only; refuses to start in prod)
-- **Postman `M04-notifications`:** admin message log for a user, and a 403 for a member
+- [x] `NotificationsApi.send(...)`, called by other modules inside their transaction (no event listener: ADR 0002). Templates come from `messages.properties` (`notification.<type>.*`)
+- [x] Senders: SMTP (SES in prod, Mailpit in dev), Africa's Talking, and LOG (dev/test only; refuses to start in prod)
+- [x] Migration `V009__notifications_outbox`; permission `notification:read`; staff hierarchy and audit on the admin view
+- [x] Tests: outbox integration (commit/rollback, encryption, retries, expiry, priority, lease, two workers, SMS cap), Mailpit SMTP adapter, Africa's Talking stand-in, admin endpoint (200, 400, 401, 403, hierarchy, 404)
+- [x] **Postman `M04-notifications`:** admin message log for a user, and a 403 for a member
 
 ### M5: Identity B: verification, recovery and staff ⬜
 **Goal:** old slices 2c and 2d.
@@ -429,3 +432,4 @@ a Postman collection, and this file updated. Large milestones may ship as severa
 | 2026-12-12 | M3 split into two PRs: A (sign-up, sign-in, refresh, sign-out, `/me`, password change, Sobola ID, bootstrap admin, `V007`) and B (lockout, per-IP limits, sessions list, log out everywhere, session cap). Decisions: email and phone both required at sign-up; web refresh token as an HttpOnly cookie now; old lockout and limit numbers kept. **Session lifetimes shortened** (the old 30-day sliding session was too long): members 7 days unused / 30 days at most, staff 12 hours unused / 7 days at most, all runtime settings. Tables use singular names (`user_account`, `credential`, `role`, `refresh_token`); `user` is reserved in Postgres. `PasswordEncoder` lives in identity. `RequestMetadata` (platform.audit) is now public so sessions can record the device. `idempotency_key.user_id` gets its foreign key in M3 B. |
 | 2026-12-12 | M3 done with part B (`V008__identity_protection`): wrong-password lockout per typed email/phone (unknown ones lock the same way; also the current-password check of a signed-in user), answered 429 `AUTH_TOO_MANY_ATTEMPTS` with Retry-After (the plan's "423" became 429, one status for every "wait and retry"); per-IP limits on register, login and refresh; `GET/DELETE /me/sessions`; 10-session cap (least recently used is signed out). All limits are runtime settings. `idempotency_key.user_id` now has its foreign key. Tests run with `forward-headers-strategy: native` and give each client its own address, like production behind Caddy. Also fixed in part A: public endpoints ignore a stale `Authorization` header. |
 | 2026-12-12 | Swagger: every endpoint is documented (`@Operation`, `@ApiResponse` with error codes, `@Tag`, field examples), with bearer sign-in (Authorize button), the error body and `X-Client-Platform` added for all by `ApiDocsConfig`. Off in production (decided). The build now fails on an undocumented endpoint, and Swagger is part of the Definition of Done in `CLAUDE.md`. |
+| 2026-12-29 | M4 done in one PR. **Direction changed:** notifications depends on platform only and other modules call `NotificationsApi.send` in their transaction; no event listener (a cycle with identity, and codes would sit unencrypted in the event table). ADR 0002. Text is rendered from `messages.properties` keys `notification.<type>.sms|email.subject|email.body` when queued. Added `spring-boot-starter-mail`. `notification:read` for SUPER_ADMIN, PLATFORM_ADMIN and SUPPORT_ADMIN; the admin view applies the staff hierarchy (levels via `AuthenticatedUserLoader`) and audits every look (`notification.log_viewed`), unlike the old code. The list is paged (`PageResponse`) instead of the old `?limit=`. Setting renamed `NOTIFICATIONS_SMS_DAILY_CAP`. Table `outbound_message` (singular). `@EnableAsync` is now on in the platform. |

@@ -1,3 +1,18 @@
+spring:
+  # Amazon SES SMTP (af-south-1), STARTTLS required. Credentials from the SES console.
+  mail:
+    host: ${SMTP_HOST}
+    port: ${SMTP_PORT:587}
+    username: ${SMTP_USERNAME}
+    password: ${SMTP_PASSWORD}
+    properties:
+      mail.smtp.auth: true
+      mail.smtp.starttls.enable: true
+      mail.smtp.starttls.required: true
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 15000
+      mail.smtp.writetimeout: 15000
+
 server:
   # Trust X-Forwarded-* only from the reverse proxy (Caddy on the Docker network).
   forward-headers-strategy: native
@@ -17,3 +32,11 @@ management:
   # Actuator on its own port: Caddy only forwards 8080, so probes and metrics stay internal.
   server:
     port: 8081
+
+app:
+  notifications:
+    # Real providers only: the LOG senders refuse to start in prod anyway.
+    email:
+      provider: SMTP
+    sms:
+      provider: AFRICASTALKING
