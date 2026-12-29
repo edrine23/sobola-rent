@@ -3,6 +3,11 @@ spring:
     # Run from the IDE without exporting variables: values come from ./.env
     import: optional:file:.env[.properties]
 
+  # Mailpit from docker compose catches every email: http://localhost:8025
+  mail:
+    host: ${SMTP_HOST:localhost}
+    port: ${SMTP_PORT:1025}
+
 server:
   compression:
     enabled: true
@@ -13,3 +18,10 @@ management:
   endpoint:
     health:
       show-details: always
+
+app:
+  notifications:
+    # Dev-only fallback key, used when NOTIFICATION_ENCRYPTION_KEY is not set. Never use it elsewhere.
+    encryption-key: ${NOTIFICATION_ENCRYPTION_KEY:ZGV2LW9ubHktbm90aWZpY2F0aW9uLWtleS0zMmJ5dGU=}
+    email:
+      provider: ${EMAIL_PROVIDER:SMTP}
