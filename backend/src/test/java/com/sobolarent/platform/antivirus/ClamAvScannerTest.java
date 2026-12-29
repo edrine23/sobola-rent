@@ -19,8 +19,8 @@ class ClamAvScannerTest {
     /** Accepts one connection, reads the INSTREAM upload, answers {@code reply}. @return what was received */
     private static CompletableFuture<byte[]> fakeClamd(ServerSocket server, String reply) {
         return CompletableFuture.supplyAsync(() -> {
-            try (Socket socket = server.accept()) {
-                DataInputStream in = new DataInputStream(socket.getInputStream());
+            try (Socket socket = server.accept();
+                    DataInputStream in = new DataInputStream(socket.getInputStream())) {
                 byte[] command = new byte["zINSTREAM\0".length()];
                 in.readFully(command);
                 assertThat(new String(command, StandardCharsets.US_ASCII)).isEqualTo("zINSTREAM\0");

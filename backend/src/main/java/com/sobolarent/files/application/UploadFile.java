@@ -145,7 +145,7 @@ public class UploadFile {
 
         Instant now = clock.now();
         UUID id = UuidV7.generate(now);
-        long storedBytes = main.length + (thumbnail == null ? 0 : thumbnail.length);
+        long storedBytes = (long) main.length + (thumbnail == null ? 0L : thumbnail.length);
         StoredFile.Content content = new StoredFile.Content(
                 contentType, storedBytes, sha256(bytes), width, height, thumbnail != null, purpose.sensitive());
         String key = storageKey(purpose, id, now);

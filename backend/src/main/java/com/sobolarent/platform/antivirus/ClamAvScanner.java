@@ -35,10 +35,9 @@ public class ClamAvScanner implements MalwareScanner {
     @Override
     public Verdict scan(byte[] bytes) {
         String reply;
-        try (Socket socket = new Socket()) {
-            socket.connect(new InetSocketAddress(host, port), (int) Math.min(timeout.toMillis(), 5_000));
-            socket.setSoTimeout((int) timeout.toMillis());
-            DataOutputStream out = new DataOutputStream(socket.getOutputStream());
+        try (Socket socket = connect();
+                DataOutputStream out = new DataOutputStream(socket.getOutputStream());
+                InputStream in = socket.getInputStream()) {
             out.write("zINSTREAM\0".getBytes(StandardCharsets.US_ASCII));
             for (int offset = 0; offset < bytes.length; offset += CHUNK) {
                 int length = Math.min(CHUNK, bytes.length - offset);
@@ -47,11 +46,23 @@ public class ClamAvScanner implements MalwareScanner {
             }
             out.writeInt(0);
             out.flush();
-            reply = readReply(socket.getInputStream());
+            reply = readReply(in);
         } catch (IOException ex) {
             throw new ScannerUnavailableException("ClamAV could not be reached", ex);
         }
         return interpret(reply);
+    }
+
+    private Socket connect() throws IOException {
+        Socket socket = new Socket();
+        try {
+            socket.connect(new InetSocketAddress(host, port), (int) Math.min(timeout.toMillis(), 5_000));
+            socket.setSoTimeout((int) timeout.toMillis());
+            return socket;
+        } catch (IOException ex) {
+            socket.close();
+            throw ex;
+        }
     }
 
     static Verdict interpret(String reply) {
