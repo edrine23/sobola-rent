@@ -40,6 +40,9 @@ class AdminUserMessagesIntegrationTest extends AbstractIntegrationTest {
 
     private record Account(UUID id, String email, String phone) {}
 
+    /** Sign-up queues two messages of its own: the first email and SMS verification codes. */
+    private static final int SIGN_UP_MESSAGES = 2;
+
     private Account register() {
         Person person = Person.random();
         JsonNode session = client.registered(person);
@@ -89,7 +92,7 @@ class AdminUserMessagesIntegrationTest extends AbstractIntegrationTest {
 
         assertThat(response.getStatusCode().value()).isEqualTo(200);
         JsonNode body = response.getBody();
-        assertThat(body.path("totalElements").asLong()).isEqualTo(2);
+        assertThat(body.path("totalElements").asLong()).isEqualTo(SIGN_UP_MESSAGES + 2);
         assertThat(body.path("page").asInt()).isZero();
         JsonNode newest = body.path("items").path(0);
         assertThat(newest.path("type").asString()).isEqualTo("test.message");
@@ -124,8 +127,8 @@ class AdminUserMessagesIntegrationTest extends AbstractIntegrationTest {
                 .getBody();
 
         assertThat(page.path("items").size()).isEqualTo(2);
-        assertThat(page.path("totalElements").asLong()).isEqualTo(3);
-        assertThat(page.path("totalPages").asInt()).isEqualTo(2);
+        assertThat(page.path("totalElements").asLong()).isEqualTo(SIGN_UP_MESSAGES + 3);
+        assertThat(page.path("totalPages").asInt()).isEqualTo(3);
         assertThat(page.path("hasNext").asBoolean()).isTrue();
         String first = page.path("items").path(0).path("createdAt").asString();
         String second = page.path("items").path(1).path("createdAt").asString();
@@ -134,14 +137,15 @@ class AdminUserMessagesIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void anAccountWithNoMessagesGivesAnEmptyPage() {
+    void aNewMemberHasOnlyTheSignUpCodes() {
         Account member = register();
         String token = tokenFor(register(), "SUPPORT_ADMIN");
 
         JsonNode page = client.get(path(member.id()), token).getBody();
 
-        assertThat(page.path("items").size()).isZero();
-        assertThat(page.path("totalElements").asLong()).isZero();
+        assertThat(page.path("totalElements").asLong()).isEqualTo(SIGN_UP_MESSAGES);
+        assertThat(page.path("items").findValuesAsString("type")).containsOnly("identity.verification_code");
+        assertThat(page.path("items").findValuesAsString("channel")).containsExactlyInAnyOrder("EMAIL", "SMS");
     }
 
     @Test

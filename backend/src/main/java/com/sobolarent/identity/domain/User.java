@@ -112,6 +112,43 @@ public class User {
         }
     }
 
+    public boolean hasPhone() {
+        return phone != null;
+    }
+
+    /**
+     * A code proved {@code target} on {@code channel}. It counts only if that is still the account's
+     * address: a code sent before the address changed proves nothing about the new one.
+     */
+    public boolean markVerified(DeliveryChannel channel, String target, Instant at) {
+        Objects.requireNonNull(at, "at");
+        if (channel == DeliveryChannel.EMAIL && email.equals(target)) {
+            if (emailVerifiedAt == null) {
+                emailVerifiedAt = at;
+            }
+            return true;
+        }
+        if (channel == DeliveryChannel.SMS && target.equals(phone)) {
+            if (phoneVerifiedAt == null) {
+                phoneVerifiedAt = at;
+            }
+            return true;
+        }
+        return false;
+    }
+
+    /** A confirmed change: the code that confirms it was received at the new address, so it is verified. */
+    public void changeEmail(String newEmail, Instant at) {
+        this.email = Objects.requireNonNull(newEmail, "newEmail");
+        this.emailVerifiedAt = Objects.requireNonNull(at, "at");
+    }
+
+    /** As {@link #changeEmail}; also adds a phone to an account that had none. */
+    public void changePhone(String newPhone, Instant at) {
+        this.phone = Objects.requireNonNull(newPhone, "newPhone");
+        this.phoneVerifiedAt = Objects.requireNonNull(at, "at");
+    }
+
     public boolean isEmailVerified() {
         return emailVerifiedAt != null;
     }

@@ -47,8 +47,8 @@ notifications.send(OutboundMessage.sms(phone, "identity.verification_code",
   fails `send` at once with `IllegalArgumentException`.
 - English only for now (`Locale.ENGLISH`). Luganda and Swahili come with the member's language
   preference.
-- M4 adds no templates of its own: the first real ones (verification codes, password reset) come
-  with M5.
+- M4 adds no templates of its own. Identity's (codes and security alerts) came with M5 and are
+  listed in [identity.md](identity.md).
 
 ## Rules
 

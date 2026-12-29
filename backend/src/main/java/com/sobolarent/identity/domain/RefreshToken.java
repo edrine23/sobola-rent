@@ -32,7 +32,8 @@ public class RefreshToken {
         REUSE_DETECTED,
         SESSION_LIMIT,
         ADMIN,
-        PASSWORD_CHANGED
+        PASSWORD_CHANGED,
+        CONTACT_CHANGED
     }
 
     /** What presenting this token right now means. */

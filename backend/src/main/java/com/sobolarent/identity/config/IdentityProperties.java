@@ -1,5 +1,6 @@
 package com.sobolarent.identity.config;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
@@ -12,10 +13,15 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  *     tabs refreshing together); presenting it later revokes the whole session
  * @param staffEmailDomains addresses at these domains cannot self-register
  * @param bootstrapAdmin creates the first super admin when none exists; remove it afterwards
+ * @param verificationCodeSecret key of the HMAC under which one-time codes are stored, at least 32
+ *     bytes ({@code VERIFICATION_CODE_SECRET})
  */
 @ConfigurationProperties(prefix = "app.identity")
 public record IdentityProperties(
-        Duration refreshReuseGrace, List<String> staffEmailDomains, BootstrapAdmin bootstrapAdmin) {
+        Duration refreshReuseGrace,
+        List<String> staffEmailDomains,
+        BootstrapAdmin bootstrapAdmin,
+        String verificationCodeSecret) {
 
     public IdentityProperties {
         refreshReuseGrace = refreshReuseGrace == null ? Duration.ofSeconds(30) : refreshReuseGrace;
@@ -31,6 +37,16 @@ public record IdentityProperties(
         if (bootstrapAdmin != null && !bootstrapAdmin.isConfigured()) {
             bootstrapAdmin = null;
         }
+        if (verificationCodeSecret == null || verificationCodeSecret.getBytes(StandardCharsets.UTF_8).length < 32) {
+            throw new IllegalArgumentException("app.identity.verification-code-secret (VERIFICATION_CODE_SECRET) must "
+                    + "be at least 32 bytes. Generate one: openssl rand -base64 48");
+        }
+    }
+
+    @Override
+    public String toString() {
+        return "IdentityProperties[refreshReuseGrace=" + refreshReuseGrace + ", staffEmailDomains=" + staffEmailDomains
+                + ", bootstrapAdmin=" + bootstrapAdmin + ", verificationCodeSecret=***]";
     }
 
     public boolean isStaffEmail(String canonicalEmail) {
