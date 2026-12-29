@@ -29,11 +29,14 @@ RUN java -Djarmode=tools -jar app.jar extract --layers --launcher --destination 
 FROM eclipse-temurin:25-jre
 
 # OS security fixes published since the base image was built (the Trivy gate fails on fixed HIGH
-# CVEs, e.g. apt CVE-2026-109518 before Temurin republished). Then a dedicated unprivileged user:
-# if the app is ever compromised, the attacker is not root.
+# CVEs, e.g. apt CVE-2026-109518 before Temurin republished). The base image also ships Canonical's
+# pebble service manager, a Go binary outside apt (so upgrades never patch it) that nothing here
+# uses: it is deleted rather than left as Go stdlib CVEs (e.g. CVE-2026-97044). Then a dedicated
+# unprivileged user: if the app is ever compromised, the attacker is not root.
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* \
+    && rm -f /usr/bin/pebble \
     && groupadd --system --gid 10001 app \
     && useradd --system --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app
 
