@@ -23,7 +23,7 @@ import org.testcontainers.containers.wait.strategy.Wait;
 class SmtpEmailSenderIntegrationTest {
 
     /** Same image as docker-compose.yml. */
-    private static final GenericContainer<?> MAILPIT = new GenericContainer<>("axllent/mailpit:v1.27")
+    private static final GenericContainer<?> MAILPIT = new GenericContainer<>("axllent/mailpit:v1.35")
             .withExposedPorts(1025, 8025)
             .waitingFor(Wait.forHttp("/api/v1/info").forPort(8025));
 

@@ -93,6 +93,8 @@ app:
     # Addresses at these domains cannot sign up; staff accounts are created by an admin.
     staff-email-domains: sobolarent.com
     # The first super admin comes from APP_IDENTITY_BOOTSTRAP_ADMIN_* (see .env.example).
+    # HMAC key for one-time codes, at least 32 bytes. The app refuses to start without it.
+    verification-code-secret: ${VERIFICATION_CODE_SECRET:}
   security:
     jwt:
       issuer: sobola-rent

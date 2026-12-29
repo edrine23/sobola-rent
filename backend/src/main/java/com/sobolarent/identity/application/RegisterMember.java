@@ -3,11 +3,13 @@ package com.sobolarent.identity.application;
 import com.sobolarent.identity.config.IdentityProperties;
 import com.sobolarent.identity.domain.Credential;
 import com.sobolarent.identity.domain.CredentialRepository;
+import com.sobolarent.identity.domain.DeliveryChannel;
 import com.sobolarent.identity.domain.LoginIdentifier;
 import com.sobolarent.identity.domain.Role;
 import com.sobolarent.identity.domain.RoleRepository;
 import com.sobolarent.identity.domain.User;
 import com.sobolarent.identity.domain.UserRepository;
+import com.sobolarent.identity.domain.VerificationPurpose;
 import com.sobolarent.platform.audit.Actor;
 import com.sobolarent.platform.audit.AuditTrail;
 import com.sobolarent.platform.error.ApiException;
@@ -23,7 +25,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Sign-up. Creates an active MEMBER with a new Sobola ID and signs them straight in, so an app needs
- * one round trip, not two. Signing up never makes anyone a tenant or a landlord.
+ * one round trip, not two. Signing up never makes anyone a tenant or a landlord. The first codes to
+ * verify the email and the phone are sent with it.
  *
  * <p>The password is hashed BEFORE the transaction opens: bcrypt is slow on purpose and must not
  * hold a database connection while it works.
@@ -48,6 +51,8 @@ public class RegisterMember {
     private final PasswordEncoder passwordEncoder;
     private final SessionIssuer sessions;
     private final AuditTrail auditTrail;
+    private final VerificationCodes codes;
+    private final IdentityMessages messages;
     private final IdentityProperties properties;
     private final BusinessClock clock;
     private final TransactionTemplate transaction;
@@ -60,6 +65,8 @@ public class RegisterMember {
             PasswordEncoder passwordEncoder,
             SessionIssuer sessions,
             AuditTrail auditTrail,
+            VerificationCodes codes,
+            IdentityMessages messages,
             IdentityProperties properties,
             BusinessClock clock,
             TransactionTemplate transaction) {
@@ -70,6 +77,8 @@ public class RegisterMember {
         this.passwordEncoder = passwordEncoder;
         this.sessions = sessions;
         this.auditTrail = auditTrail;
+        this.codes = codes;
+        this.messages = messages;
         this.properties = properties;
         this.clock = clock;
         this.transaction = transaction;
@@ -127,7 +136,16 @@ public class RegisterMember {
                 "USER",
                 user.getId().toString(),
                 Map.of("sobolaId", user.getSobolaId()));
+        sendFirstCode(user, VerificationPurpose.EMAIL_VERIFICATION, DeliveryChannel.EMAIL, email);
+        sendFirstCode(user, VerificationPurpose.PHONE_VERIFICATION, DeliveryChannel.SMS, phone);
         return sessions.start(user);
+    }
+
+    /** A brand-new account passes every send limit, except the daily SMS cap of a number in heavy use. */
+    private void sendFirstCode(User user, VerificationPurpose purpose, DeliveryChannel channel, String target) {
+        if (codes.issue(user.getId(), purpose, channel, target) instanceof VerificationCodes.Issue.Issued issued) {
+            messages.code(user.getId(), purpose, channel, target, issued.code());
+        }
     }
 
     private static ApiException emailTaken() {
