@@ -66,6 +66,11 @@ management:
       probes:
         enabled: true
       show-details: never
+  health:
+    mail:
+      # An SMTP outage must not take the app out of service: the outbox holds and retries messages.
+      # Watch the sobola.notifications metric instead.
+      enabled: false
 
 # API docs at /swagger-ui.html (switched off in the prod profile).
 springdoc:
@@ -99,6 +104,27 @@ app:
           secret: ${JWT_SECRET}
     # How long a suspension or role change may take to apply (user snapshot cache).
     user-cache-ttl: 60s
+  notifications:
+    # Seals queued message content: 32 random bytes, openssl rand -base64 32 (dev has a fallback).
+    encryption-key: ${NOTIFICATION_ENCRYPTION_KEY:}
+    email:
+      # LOG writes mail to the app log (dev/test only; refused in prod). SMTP: SES in prod, Mailpit in dev.
+      provider: ${EMAIL_PROVIDER:LOG}
+      from: ${EMAIL_FROM:Sobola Rent <no-reply@sobolarent.com>}
+    sms:
+      # LOG writes SMS to the app log (dev/test only; refused in prod). AFRICASTALKING sends for real.
+      provider: ${SMS_PROVIDER:LOG}
+      africas-talking:
+        base-url: ${AFRICASTALKING_BASE_URL:https://api.africastalking.com}
+        username: ${AFRICASTALKING_USERNAME:}
+        api-key: ${AFRICASTALKING_API_KEY:}
+        sender-id: ${AFRICASTALKING_SENDER_ID:}
+    batch-size: 20
+    retention: 90d
+    jobs:
+      # The poller runs on every server (SKIP LOCKED shares the queue); maintenance on one (ShedLock).
+      poll-cron: "*/5 * * * * *"
+      maintenance-cron: "0 */10 * * * *"
   platform:
     jobs:
       # Spring cron (second minute hour day month weekday), UTC. "-" turns a job off.
