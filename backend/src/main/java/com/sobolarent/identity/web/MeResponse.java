@@ -1,6 +1,7 @@
 package com.sobolarent.identity.web;
 
 import com.sobolarent.identity.application.MyProfile;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.List;
 import java.util.UUID;
 
@@ -15,7 +16,10 @@ record MeResponse(
         boolean phoneVerified,
         List<String> roles,
         List<String> permissions,
-        boolean mustChangePassword) {
+        boolean mustChangePassword,
+
+        @Schema(description = "Links to my profile photo; null when I have none")
+        PhotoResponse photo) {
 
     static MeResponse of(MyProfile profile) {
         AccountResponse account = AccountResponse.of(profile.account());
@@ -30,6 +34,7 @@ record MeResponse(
                 account.phoneVerified(),
                 account.roles(),
                 profile.permissions().stream().sorted().toList(),
-                profile.mustChangePassword());
+                profile.mustChangePassword(),
+                PhotoResponse.of(profile.photo()));
     }
 }

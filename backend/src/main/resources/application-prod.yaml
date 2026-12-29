@@ -34,6 +34,11 @@ management:
     port: 8081
 
 app:
+  # The dev stand-ins refuse to start in prod anyway; these make the real ones the default.
+  storage:
+    store: ${STORAGE_STORE:S3}
+  antivirus:
+    provider: ${ANTIVIRUS_PROVIDER:CLAMAV}
   notifications:
     # Real providers only: the LOG senders refuse to start in prod anyway.
     email:

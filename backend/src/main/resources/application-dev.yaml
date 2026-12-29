@@ -24,6 +24,9 @@ app:
     # Dev-only fallback, used when VERIFICATION_CODE_SECRET is not set. Never use it elsewhere.
     verification-code-secret: ${VERIFICATION_CODE_SECRET:dev-only-verification-code-secret-32-bytes-long}
     staff-invitation-url: ${STAFF_INVITATION_URL:http://localhost:3000/staff/invitation}
+  files:
+    # Dev-only fallback key, used when FILE_ENCRYPTION_KEY is not set. Never use it elsewhere.
+    encryption-key: ${FILE_ENCRYPTION_KEY:ZGV2LW9ubHktZmlsZS1lbmNyeXB0aW9uLWtleS0zMmI=}
   notifications:
     # Dev-only fallback key, used when NOTIFICATION_ENCRYPTION_KEY is not set. Never use it elsewhere.
     encryption-key: ${NOTIFICATION_ENCRYPTION_KEY:ZGV2LW9ubHktbm90aWZpY2F0aW9uLWtleS0zMmJ5dGU=}

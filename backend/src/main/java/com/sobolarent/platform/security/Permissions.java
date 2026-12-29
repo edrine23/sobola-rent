@@ -38,6 +38,9 @@ public final class Permissions {
     public static final String USER_FORCE_LOGOUT = "user:force-logout";
     public static final String USER_RELEASE_PHONE = "user:release-phone";
 
+    // ----- files (M6) -----
+    public static final String FILE_READ_SENSITIVE = "file:read-sensitive";
+
     static final Pattern FORMAT = Pattern.compile("[a-z]+(-[a-z]+)*:[a-z]+(-[a-z]+)*");
     private static final Set<String> ALL = collect();
 

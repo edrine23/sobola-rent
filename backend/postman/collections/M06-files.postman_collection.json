@@ -1,0 +1,1001 @@
+{
+  "info": {
+    "_postman_id": "9c2d4e6f-0a1b-4c3d-8e5f-6a7b8c9d0e06",
+    "name": "M06 Files",
+    "description": "Milestone M6: uploading documents and photos (scanned, type judged from the bytes, images cleaned), short-lived signed links, and the profile photo. Run the whole collection top to bottom: 'Register member' creates a new member each run, so no login is needed. The two sample files are in backend/postman/files: run Newman from backend/, or set the Postman app's working directory (Settings > General) to backend/. Quota and hourly-limit cases are covered by the integration tests, not here, because they need a setting changed. Import with sobola-rent.local.postman_environment.json and select that environment.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{accessToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-060000000001",
+          "name": "Register member",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "register"
+              ]
+            },
+            "description": "Signs up a NEW member each run (random email and phone) and saves the token. Every request below acts as this member.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"{{memberFirstName}}\",\n  \"lastName\": \"Nakato\",\n  \"email\": \"{{memberEmail}}\",\n  \"phone\": \"{{memberPhone}}\",\n  \"password\": \"{{memberPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const n = Math.floor(Math.random() * 1e8).toString().padStart(8, '0');",
+                  "pm.environment.set('memberFirstName', 'Sarah');",
+                  "pm.environment.set('memberEmail', 'sarah.' + n + '@example.com');",
+                  "pm.environment.set('memberPhone', '07' + n);",
+                  "if (!pm.environment.get('memberPassword')) pm.environment.set('memberPassword', 'purple-tractor-eats-mangoes');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.environment.set('accessToken', body.accessToken);",
+                  "pm.environment.set('refreshToken', body.refreshToken);",
+                  "pm.environment.set('userId', body.user.id);",
+                  "pm.test('is a MEMBER', () => pm.expect(body.user.roles).to.eql(['MEMBER']));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Me",
+      "item": [
+        {
+          "name": "Files",
+          "item": [
+            {
+              "id": "7b1e0c3a-3d2f-4a6b-9c8d-060000000002",
+              "name": "Upload a profile photo",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/files",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "files"
+                  ]
+                },
+                "description": "Multipart upload: a `file` part and a `purpose` field. The answer is final: the file was already virus-scanned, its type judged from the bytes, and the image re-encoded without metadata. The `file` part points at `postman/files/sample-photo.png`: run Newman from `backend/`, or in the Postman app set Settings > General > Working directory to `backend/` (or pick any photo of your own).",
+                "body": {
+                  "mode": "formdata",
+                  "formdata": [
+                    {
+                      "key": "file",
+                      "type": "file",
+                      "src": "postman/files/sample-photo.png"
+                    },
+                    {
+                      "key": "purpose",
+                      "value": "PROFILE_PHOTO",
+                      "type": "text"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                      "const body = pm.response.json();",
+                      "pm.environment.set('photoFileId', body.id);",
+                      "pm.test('scanned, checked and ready', () => pm.expect(body.status).to.eql('READY'));",
+                      "pm.test('re-encoded as JPEG, longest side at most 1600', () => {",
+                      "  pm.expect(body.contentType).to.eql('image/jpeg');",
+                      "  pm.expect(Math.max(body.width, body.height)).to.be.at.most(1600);",
+                      "});",
+                      "pm.test('Location header points at the file', () => pm.expect(pm.response.headers.get('Location')).to.eql('/api/v1/files/' + body.id));",
+                      "pm.environment.set('photoUrl', body.links.url);",
+                      "pm.environment.set('photoThumbnailUrl', body.links.thumbnailUrl);"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "id": "7b1e0c3a-3d2f-4a6b-9c8d-060000000003",
+              "name": "Upload an identity document",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/files",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "files"
+                  ]
+                },
+                "description": "KYC_DOCUMENT: PDF, JPEG or PNG up to 15 MB. Identity and landlord documents are encrypted by the app before they are stored. The file is `postman/files/sample-document.pdf`.",
+                "body": {
+                  "mode": "formdata",
+                  "formdata": [
+                    {
+                      "key": "file",
+                      "type": "file",
+                      "src": "postman/files/sample-document.pdf"
+                    },
+                    {
+                      "key": "purpose",
+                      "value": "KYC_DOCUMENT",
+                      "type": "text"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                      "const body = pm.response.json();",
+                      "pm.environment.set('documentFileId', body.id);",
+                      "pm.test('a PDF is kept as a PDF', () => pm.expect(body.contentType).to.eql('application/pdf'));",
+                      "pm.test('not used by anything yet', () => pm.expect(body.attached).to.eql(false));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "id": "7b1e0c3a-3d2f-4a6b-9c8d-060000000004",
+              "name": "File details",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/files/{{photoFileId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "files",
+                    "{{photoFileId}}"
+                  ]
+                },
+                "description": "The file and fresh signed links. Private links last 5 minutes: ask again when one answers 403 FILE_LINK_EXPIRED."
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "const body = pm.response.json();",
+                      "pm.test('fresh short-lived links', () => {",
+                      "  pm.expect(body.links.url).to.include('sig=');",
+                      "  pm.expect(body.links.expiresAt).to.be.a('string');",
+                      "});",
+                      "pm.environment.set('photoUrl', body.links.url);"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "id": "7b1e0c3a-3d2f-4a6b-9c8d-060000000005",
+              "name": "Open the signed link",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{hostUrl}}{{photoUrl}}",
+                "description": "No token: the signature is the permission. This is the URL a page puts in `<img src>`.",
+                "auth": {
+                  "type": "noauth"
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "pm.test('served as JPEG', () => pm.expect(pm.response.headers.get('Content-Type')).to.eql('image/jpeg'));",
+                      "pm.test('no sniffing, sandboxed', () => {",
+                      "  pm.expect(pm.response.headers.get('X-Content-Type-Options')).to.eql('nosniff');",
+                      "  pm.expect(pm.response.headers.get('Content-Security-Policy')).to.include('sandbox');",
+                      "});",
+                      "pm.test('privately cached', () => pm.expect(pm.response.headers.get('Cache-Control')).to.include('private'));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "id": "7b1e0c3a-3d2f-4a6b-9c8d-060000000006",
+              "name": "Open the thumbnail",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{hostUrl}}{{photoThumbnailUrl}}",
+                "description": "The 400 px thumbnail, signed the same way.",
+                "auth": {
+                  "type": "noauth"
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "pm.test('an image', () => pm.expect(pm.response.headers.get('Content-Type')).to.eql('image/jpeg'));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "id": "7b1e0c3a-3d2f-4a6b-9c8d-060000000007",
+              "name": "Open the link (404 forged signature)",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{hostUrl}}/api/v1/files/{{photoFileId}}/content?v=main&exp=4102444800&sig=AAAA",
+                  "host": [
+                    "{{hostUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "files",
+                    "{{photoFileId}}",
+                    "content"
+                  ],
+                  "query": [
+                    {
+                      "key": "v",
+                      "value": "main"
+                    },
+                    {
+                      "key": "exp",
+                      "value": "4102444800"
+                    },
+                    {
+                      "key": "sig",
+                      "value": "AAAA"
+                    }
+                  ]
+                },
+                "description": "A wrong signature gets a 404, never a hint that the file exists.",
+                "auth": {
+                  "type": "noauth"
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('404 Not Found', () => pm.response.to.have.status(404));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "id": "7b1e0c3a-3d2f-4a6b-9c8d-060000000008",
+              "name": "File details (401 without token)",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/files/{{photoFileId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "files",
+                    "{{photoFileId}}"
+                  ]
+                },
+                "description": "File details need a signed-in user.",
+                "auth": {
+                  "type": "noauth"
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('401 Unauthorized', () => pm.response.to.have.status(401));",
+                      "pm.test('code is UNAUTHENTICATED', () => pm.expect(pm.response.json().code).to.eql('UNAUTHENTICATED'));"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Refused uploads",
+          "item": [
+            {
+              "id": "7b1e0c3a-3d2f-4a6b-9c8d-060000000009",
+              "name": "Upload (415 SVG is never accepted)",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/files",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "files"
+                  ]
+                },
+                "description": "SVG can carry scripts, so it is refused whatever it is called. The body is built in the pre-request script.",
+                "body": {
+                  "mode": "raw",
+                  "raw": ""
+                }
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Built here rather than kept as a file, so no antivirus or editor touches it.",
+                      "const boundary = 'sobola' + Date.now();",
+                      "const content = '<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script></svg>';",
+                      "const body = '--' + boundary + '\\r\\n'",
+                      "  + 'Content-Disposition: form-data; name=\"purpose\"\\r\\n\\r\\nPROFILE_PHOTO\\r\\n'",
+                      "  + '--' + boundary + '\\r\\n'",
+                      "  + 'Content-Disposition: form-data; name=\"file\"; filename=\"logo.svg\"\\r\\n'",
+                      "  + 'Content-Type: application/octet-stream\\r\\n\\r\\n' + content + '\\r\\n'",
+                      "  + '--' + boundary + '--\\r\\n';",
+                      "pm.request.headers.upsert({ key: 'Content-Type', value: 'multipart/form-data; boundary=' + boundary });",
+                      "pm.request.body.update({ mode: 'raw', raw: body });"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('415 Unsupported Media Type', () => pm.response.to.have.status(415));",
+                      "pm.test('code is FILE_TYPE_NOT_ALLOWED', () => pm.expect(pm.response.json().code).to.eql('FILE_TYPE_NOT_ALLOWED'));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "id": "7b1e0c3a-3d2f-4a6b-9c8d-060000000010",
+              "name": "Upload (415 a PDF is not a photo)",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/files",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "files"
+                  ]
+                },
+                "description": "Each purpose has its own types: a profile photo must be JPEG, PNG or WebP.",
+                "body": {
+                  "mode": "formdata",
+                  "formdata": [
+                    {
+                      "key": "file",
+                      "type": "file",
+                      "src": "postman/files/sample-document.pdf"
+                    },
+                    {
+                      "key": "purpose",
+                      "value": "PROFILE_PHOTO",
+                      "type": "text"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('415 Unsupported Media Type', () => pm.response.to.have.status(415));",
+                      "pm.test('code is FILE_TYPE_NOT_ALLOWED', () => pm.expect(pm.response.json().code).to.eql('FILE_TYPE_NOT_ALLOWED'));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "id": "7b1e0c3a-3d2f-4a6b-9c8d-060000000011",
+              "name": "Upload (422 infected)",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/files",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "files"
+                  ]
+                },
+                "description": "Carries the EICAR test string, which every virus scanner (and the dev stand-in) treats as a virus. Nothing is stored; the attempt is audited. The body is built in the pre-request script so no test-virus file sits on disk.",
+                "body": {
+                  "mode": "raw",
+                  "raw": ""
+                }
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Built here rather than kept as a file, so no antivirus or editor touches it.",
+                      "const boundary = 'sobola' + Date.now();",
+                      "const content = '%PDF-1.7\\n' + 'X5O!P%@AP[4\\\\PZX54(P^)7CC)7}$' + 'EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*';",
+                      "const body = '--' + boundary + '\\r\\n'",
+                      "  + 'Content-Disposition: form-data; name=\"purpose\"\\r\\n\\r\\nKYC_DOCUMENT\\r\\n'",
+                      "  + '--' + boundary + '\\r\\n'",
+                      "  + 'Content-Disposition: form-data; name=\"file\"; filename=\"id.pdf\"\\r\\n'",
+                      "  + 'Content-Type: application/octet-stream\\r\\n\\r\\n' + content + '\\r\\n'",
+                      "  + '--' + boundary + '--\\r\\n';",
+                      "pm.request.headers.upsert({ key: 'Content-Type', value: 'multipart/form-data; boundary=' + boundary });",
+                      "pm.request.body.update({ mode: 'raw', raw: body });"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('422 Unprocessable Content', () => pm.response.to.have.status(422));",
+                      "pm.test('code is FILE_INFECTED', () => pm.expect(pm.response.json().code).to.eql('FILE_INFECTED'));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "id": "7b1e0c3a-3d2f-4a6b-9c8d-060000000012",
+              "name": "Upload (413 over the size for its purpose)",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/files",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "files"
+                  ]
+                },
+                "description": "A 15.5 MB document: over the 15 MB for documents, under the 16 MB the server reads at all. Built in the pre-request script.",
+                "body": {
+                  "mode": "raw",
+                  "raw": ""
+                }
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Built here rather than kept as a file, so no antivirus or editor touches it.",
+                      "const boundary = 'sobola' + Date.now();",
+                      "const content = '%PDF-1.7\\n' + 'x'.repeat(15.5 * 1024 * 1024);",
+                      "const body = '--' + boundary + '\\r\\n'",
+                      "  + 'Content-Disposition: form-data; name=\"purpose\"\\r\\n\\r\\nKYC_DOCUMENT\\r\\n'",
+                      "  + '--' + boundary + '\\r\\n'",
+                      "  + 'Content-Disposition: form-data; name=\"file\"; filename=\"big.pdf\"\\r\\n'",
+                      "  + 'Content-Type: application/octet-stream\\r\\n\\r\\n' + content + '\\r\\n'",
+                      "  + '--' + boundary + '--\\r\\n';",
+                      "pm.request.headers.upsert({ key: 'Content-Type', value: 'multipart/form-data; boundary=' + boundary });",
+                      "pm.request.body.update({ mode: 'raw', raw: body });"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('413 Payload Too Large', () => pm.response.to.have.status(413));",
+                      "pm.test('code is FILE_TOO_LARGE', () => pm.expect(pm.response.json().code).to.eql('FILE_TOO_LARGE'));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "id": "7b1e0c3a-3d2f-4a6b-9c8d-060000000013",
+              "name": "Upload (400 unknown purpose)",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/files",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "files"
+                  ]
+                },
+                "description": "Purposes are KYC_DOCUMENT, LANDLORD_DOCUMENT, LISTING_PHOTO, MAINTENANCE_PHOTO and PROFILE_PHOTO.",
+                "body": {
+                  "mode": "formdata",
+                  "formdata": [
+                    {
+                      "key": "file",
+                      "type": "file",
+                      "src": "postman/files/sample-photo.png"
+                    },
+                    {
+                      "key": "purpose",
+                      "value": "WIZARD_FILE",
+                      "type": "text"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+                      "pm.test('a problem detail', () => pm.expect(pm.response.json().code).to.be.a('string'));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "id": "7b1e0c3a-3d2f-4a6b-9c8d-060000000014",
+              "name": "Upload (401 without token)",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/files",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "files"
+                  ]
+                },
+                "description": "Uploading needs a signed-in user.",
+                "auth": {
+                  "type": "noauth"
+                },
+                "body": {
+                  "mode": "formdata",
+                  "formdata": [
+                    {
+                      "key": "file",
+                      "type": "file",
+                      "src": "postman/files/sample-photo.png"
+                    },
+                    {
+                      "key": "purpose",
+                      "value": "PROFILE_PHOTO",
+                      "type": "text"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('401 Unauthorized', () => pm.response.to.have.status(401));",
+                      "pm.test('code is UNAUTHENTICATED', () => pm.expect(pm.response.json().code).to.eql('UNAUTHENTICATED'));"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Profile photo",
+          "item": [
+            {
+              "id": "7b1e0c3a-3d2f-4a6b-9c8d-060000000015",
+              "name": "Set my profile photo",
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/me/photo",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "me",
+                    "photo"
+                  ]
+                },
+                "description": "Uses the photo uploaded above. Only your own READY upload with purpose PROFILE_PHOTO; a previous photo is deleted.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"fileId\": \"{{photoFileId}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "pm.test('links to the photo', () => pm.expect(pm.response.json().url).to.include(pm.environment.get('photoFileId')));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "id": "7b1e0c3a-3d2f-4a6b-9c8d-060000000016",
+              "name": "Me shows the photo",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/me",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "me"
+                  ]
+                },
+                "description": "`GET /me` now carries `photo` (url, thumbnailUrl, expiresAt), or null."
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "pm.test('photo links on /me', () => pm.expect(pm.response.json().photo.thumbnailUrl).to.include(pm.environment.get('photoFileId')));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "id": "7b1e0c3a-3d2f-4a6b-9c8d-060000000017",
+              "name": "Delete the photo file (409 in use)",
+              "request": {
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/files/{{photoFileId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "files",
+                    "{{photoFileId}}"
+                  ]
+                },
+                "description": "A file used by a record cannot be deleted directly: remove the photo instead."
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('409 Conflict', () => pm.response.to.have.status(409));",
+                      "pm.test('code is FILE_IN_USE', () => pm.expect(pm.response.json().code).to.eql('FILE_IN_USE'));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "id": "7b1e0c3a-3d2f-4a6b-9c8d-060000000018",
+              "name": "Set my profile photo (422 wrong purpose)",
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/me/photo",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "me",
+                    "photo"
+                  ]
+                },
+                "description": "The identity document was uploaded as KYC_DOCUMENT, so it cannot become a profile photo.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"fileId\": \"{{documentFileId}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('422 Unprocessable Content', () => pm.response.to.have.status(422));",
+                      "pm.test('code is FILE_WRONG_PURPOSE', () => pm.expect(pm.response.json().code).to.eql('FILE_WRONG_PURPOSE'));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "id": "7b1e0c3a-3d2f-4a6b-9c8d-060000000019",
+              "name": "Set my profile photo (404 unknown file)",
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/me/photo",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "me",
+                    "photo"
+                  ]
+                },
+                "description": "Someone else's file, or one that does not exist, is a 404.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"fileId\": \"0193f0a2-7c1e-7d3a-9b2c-5e8f1a2b3c4d\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('404 Not Found', () => pm.response.to.have.status(404));",
+                      "pm.test('code is FILE_NOT_FOUND', () => pm.expect(pm.response.json().code).to.eql('FILE_NOT_FOUND'));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "id": "7b1e0c3a-3d2f-4a6b-9c8d-060000000020",
+              "name": "Remove my profile photo",
+              "request": {
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/me/photo",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "me",
+                    "photo"
+                  ]
+                },
+                "description": "Removes the photo and deletes its file. Safe to repeat."
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('204 No Content', () => pm.response.to.have.status(204));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "id": "7b1e0c3a-3d2f-4a6b-9c8d-060000000021",
+              "name": "Me has no photo",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/me",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "me"
+                  ]
+                },
+                "description": "After removal."
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                      "pm.test('photo is null', () => pm.expect(pm.response.json().photo).to.eql(null));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "id": "7b1e0c3a-3d2f-4a6b-9c8d-060000000022",
+              "name": "Delete an unused upload",
+              "request": {
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/files/{{documentFileId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "files",
+                    "{{documentFileId}}"
+                  ]
+                },
+                "description": "The uploader may delete an upload nothing uses. Unused uploads are also deleted automatically after 24 hours."
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('204 No Content', () => pm.response.to.have.status(204));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "id": "7b1e0c3a-3d2f-4a6b-9c8d-060000000023",
+              "name": "File details (404 after delete)",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/files/{{documentFileId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "files",
+                    "{{documentFileId}}"
+                  ]
+                },
+                "description": "A deleted file is gone for everyone."
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('404 Not Found', () => pm.response.to.have.status(404));",
+                      "pm.test('code is FILE_NOT_FOUND', () => pm.expect(pm.response.json().code).to.eql('FILE_NOT_FOUND'));"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
