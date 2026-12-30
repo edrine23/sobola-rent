@@ -63,6 +63,10 @@ public class User {
     @Column(name = "phone_verified_at")
     private Instant phoneVerifiedAt;
 
+    /** Staff approved this person's national ID (M7, verification module); null when not verified. */
+    @Column(name = "identity_verified_at")
+    private Instant identityVerifiedAt;
+
     /** The profile photo, a file of the files module (M6); null when none. */
     @Column(name = "photo_file_id")
     private UUID photoFileId;
@@ -239,6 +243,25 @@ public class User {
     public void changePhone(String newPhone, Instant at) {
         this.phone = Objects.requireNonNull(newPhone, "newPhone");
         this.phoneVerifiedAt = Objects.requireNonNull(at, "at");
+    }
+
+    /**
+     * Staff verified this person's national ID: the names on the account become the ones printed on
+     * the card ({@code givenNames} as first name, {@code surname} as last name).
+     */
+    public void recordVerifiedIdentity(String givenNames, String surname, Instant at) {
+        this.firstName = Objects.requireNonNull(givenNames, "givenNames");
+        this.lastName = Objects.requireNonNull(surname, "surname");
+        this.identityVerifiedAt = Objects.requireNonNull(at, "at");
+    }
+
+    /** The verification was revoked. The names stay as they are. */
+    public void clearVerifiedIdentity() {
+        this.identityVerifiedAt = null;
+    }
+
+    public boolean isIdentityVerified() {
+        return identityVerifiedAt != null;
     }
 
     public boolean isEmailVerified() {

@@ -2,7 +2,8 @@
 
 Accounts, sign-in and sessions. Module `com.sobolarent.identity`. It plugs into the platform's
 security (M2, [security.md](security.md)) by implementing `AuthenticatedUserLoader`, and sends
-its codes and alerts through `NotificationsApi` ([notifications.md](notifications.md)).
+its codes and alerts through `NotificationsApi` ([notifications.md](notifications.md)). Other
+modules read accounts, and record a verified national ID, through `IdentityApi` (M7).
 
 | Part | What | Status |
 |---|---|---|
@@ -10,6 +11,7 @@ its codes and alerts through `NotificationsApi` ([notifications.md](notification
 | M3 B | lockout, per-IP limits, sessions list, log out everywhere, 10-session cap (`V008`) | built |
 | M5 A | one-time codes: email and phone verification, password reset, contact change (`V010`) | built |
 | M5 B | staff accounts and invitations, admin actions on accounts (`V011`) | built |
+| M7 | `IdentityApi` for other modules; `identityVerified` and the names from the card (`V014`) | built |
 
 ## Endpoints
 
@@ -19,7 +21,7 @@ its codes and alerts through `NotificationsApi` ([notifications.md](notification
 | `POST /api/v1/auth/login` | public | 200 + session. `identifier` = email or Ugandan phone, any spelling |
 | `POST /api/v1/auth/refresh` | public (the refresh token is the proof) | 200 + new session tokens |
 | `POST /api/v1/auth/logout` | public (the refresh token is the proof) | 204, safe to repeat |
-| `GET /api/v1/me` | any signed-in user | profile, roles, permissions, `mustChangePassword`, `photo` (links, or null) |
+| `GET /api/v1/me` | any signed-in user | profile, roles, permissions, `mustChangePassword`, `identityVerified` (M7), `photo` (links, or null) |
 | `PUT /api/v1/me/photo`, `DELETE /api/v1/me/photo` | any signed-in user | set or remove my profile photo (M6, see [files](files.md)) |
 | `POST /api/v1/me/password` | any signed-in user | 200 + a **new session**; body `{"currentPassword","newPassword"}` |
 | `GET /api/v1/me/sessions` | any signed-in user | my devices, most recently used first: `id`, `startedAt`, `lastActiveAt`, `expiresAt`, `clientPlatform`, `userAgent`, `ipAddress` |
@@ -237,6 +239,20 @@ Plus the common `VALIDATION_FAILED` (400, every bad field in `errors[]`), `UNAUT
   `identity.password_changed`, `identity.email_changed`, `identity.phone_changed`,
   `identity.staff_invitation`, `identity.phone_released`.
 
+## For other modules: `IdentityApi` (M7)
+
+```java
+identityApi.findAccount(userId);   // MemberAccount: names, email, phone, active, email/phone/identity verified, staff
+identityApi.recordVerifiedIdentity(userId, givenNames, surname, verifiedAt); // verification approved
+identityApi.clearVerifiedIdentity(userId);                                   // verification revoked
+```
+
+Every method joins the caller's transaction; identity stays the only writer of `user_account`.
+Approval replaces the first and last name with the given names and surname on the card and sets
+`identity_verified_at`; revocation clears it and keeps the names. `identityVerified` also appears
+in `GET /me`, in the account returned with a session, and in the admin account view. See
+[verification.md](verification.md).
+
 ## Sobola ID
 `SBL-` + 7 random characters + 1 check character, shown as `SBL-XXXX-XXXX`.
 - Random (`SecureRandom`, about 34 billion values), so the id space cannot be walked.
@@ -266,6 +282,7 @@ Plus the common `VALIDATION_FAILED` (400, every bad field in `errors[]`), `UNAUT
 - `staff_invitation` (`V011`): SHA-256 of each invitation token, who invited, 72-hour expiry, how it
   ended (`ACCEPTED`, `REPLACED`, `REVOKED`). At most one open per person. `V011` also adds the eight
   staff and account permissions and their role grants.
+- `user_account.photo_file_id` (`V013`, M6) and `user_account.identity_verified_at` (`V014`, M7).
 
 | Role | Level | Staff |
 |---|---|---|

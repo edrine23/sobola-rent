@@ -1,0 +1,2440 @@
+{
+  "info": {
+    "_postman_id": "9c2d4e6f-0a1b-4c3d-8e5f-6a7b8c9d0e07",
+    "name": "M07 Verification",
+    "description": "Milestone M7: identity verification. A member submits their national ID (NIN, 9-digit card number, names and date of birth as printed, and three KYC_DOCUMENT uploads: front, back, selfie); staff claim, reject or approve, reveal the full NIN (audited) and revoke. Run the whole collection top to bottom: 'Register member' creates a new member each run, so no member login is needed. Identity verification needs a verified email AND phone: email codes are read from Mailpit (set mailpitUrl if not http://localhost:8025); the sign-up SMS goes to the app log ([LOG SMS]), so run 'Auth / Register member', paste that code into smsCode, then run the rest (without it the member requests that need a verified phone are skipped). For the admin folders set staffLogin/staffPassword to a SUPER_ADMIN whose password is already changed. The sample files are in backend/postman/files: run Newman from backend/, or set the Postman app's working directory to backend/. The 30-day limit, claim expiry and duplicate NINs are covered by the integration tests. Import with sobola-rent.local.postman_environment.json and select that environment.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{accessToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-070000000001",
+          "name": "Register member",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "register"
+              ]
+            },
+            "description": "Signs up a NEW member each run (random email and phone) and saves the token. Sign-up sends the first email and SMS codes.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"{{memberFirstName}}\",\n  \"lastName\": \"Nakato\",\n  \"email\": \"{{memberEmail}}\",\n  \"phone\": \"{{memberPhone}}\",\n  \"password\": \"{{memberPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const n = Math.floor(Math.random() * 1e8).toString().padStart(8, '0');",
+                  "pm.environment.set('memberFirstName', 'Sarah');",
+                  "pm.environment.set('memberEmail', 'sarah.' + n + '@example.com');",
+                  "pm.environment.set('memberPhone', '07' + n);",
+                  "if (!pm.environment.get('memberPassword')) pm.environment.set('memberPassword', 'purple-tractor-eats-mangoes');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.environment.set('accessToken', body.accessToken);",
+                  "pm.environment.set('refreshToken', body.refreshToken);",
+                  "pm.environment.set('userId', body.user.id);",
+                  "pm.environment.set('kycReady', 'false');",
+                  "pm.environment.set('verificationId', '');",
+                  "pm.test('not identity-verified yet', () => pm.expect(body.user.identityVerified).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-070000000002",
+          "name": "Login staff (super admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Signs in with staffLogin/staffPassword and saves staffAccessToken. Use a SUPER_ADMIN whose password is already changed: it holds verification:review, verification:revoke and nin:read-full. Without them every admin request is skipped.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"{{staffLogin}}\",\n  \"password\": \"{{staffPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.environment.set('staffAccessToken', '');",
+                  "if (!pm.environment.get('staffLogin') || !pm.environment.get('staffPassword')) { console.log('staffLogin/staffPassword not set: admin requests skipped'); pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.environment.set('staffAccessToken', pm.response.json().accessToken);",
+                  "pm.test('is a super admin', () => pm.expect(pm.response.json().user.roles).to.include('SUPER_ADMIN'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Me: before submitting",
+      "item": [
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-070000000003",
+          "name": "Verify email",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/me/verification/email/confirm",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "verification",
+                "email",
+                "confirm"
+              ]
+            },
+            "description": "With the code from the sign-up email (read from Mailpit, or paste it into emailCode).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"{{emailCode}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Reads the newest code sent to this address from Mailpit (docker compose). Without Mailpit,",
+                  "// paste the code from the email into the emailCode variable by hand.",
+                  "const to = pm.environment.get('memberEmail');",
+                  "const mailpit = pm.environment.get('mailpitUrl') || 'http://localhost:8025';",
+                  "pm.sendRequest(mailpit + '/api/v1/search?limit=1&query=' + encodeURIComponent('to:\"' + to + '\"'), (err, res) => {",
+                  "    const found = !err && res.code === 200 ? res.json().messages || [] : [];",
+                  "    if (found.length === 0) { console.log('No email to ' + to + ' in Mailpit; using emailCode as set'); return; }",
+                  "    pm.sendRequest(mailpit + '/api/v1/message/' + found[0].ID, (err2, msg) => {",
+                  "        const match = !err2 && /\\b(\\d{6})\\b/.exec(msg.json().Text || '');",
+                  "        if (match) pm.environment.set('emailCode', match[1]);",
+                  "    });",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('204 No Content', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-070000000004",
+          "name": "Verify phone (needs smsCode)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/me/verification/phone/confirm",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "verification",
+                "phone",
+                "confirm"
+              ]
+            },
+            "description": "With the code from the sign-up SMS. In dev SMS go to the app log ([LOG SMS]): paste the code into smsCode, otherwise this request is skipped, and so is everything that needs a verified phone.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"{{smsCode}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('smsCode')) { console.log('smsCode not set: skipped'); pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('204 No Content', () => pm.response.to.have.status(204));",
+                  "pm.environment.set('smsCode', '');"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-070000000005",
+          "name": "Me: email and phone verified",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me"
+              ]
+            },
+            "description": "Identity verification needs both. Sets kycReady, which the member requests below check."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const me = pm.response.json();",
+                  "pm.environment.set('kycReady', String(me.emailVerified && me.phoneVerified));",
+                  "pm.test('email verified', () => pm.expect(me.emailVerified).to.eql(true));",
+                  "pm.test('identityVerified is shown', () => pm.expect(me.identityVerified).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-070000000006",
+          "name": "My identity verification (NOT_STARTED)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/me/identity-verification",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "identity-verification"
+              ]
+            },
+            "description": "Nothing submitted yet."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('NOT_STARTED', () => pm.expect(pm.response.json().status).to.eql('NOT_STARTED'));",
+                  "pm.test('may submit', () => pm.expect(pm.response.json().canSubmit).to.eql(true));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-070000000007",
+          "name": "My identity verification (401 without token)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/me/identity-verification",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "identity-verification"
+              ]
+            },
+            "description": "Needs a sign-in.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 Unauthorized', () => pm.response.to.have.status(401));",
+                  "pm.test('code UNAUTHENTICATED', () => pm.expect(pm.response.json().code).to.eql('UNAUTHENTICATED'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Me: submit",
+      "item": [
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-070000000008",
+          "name": "Upload the card's front",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/files",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "files"
+              ]
+            },
+            "description": "A KYC_DOCUMENT upload: the card's front. The file is `postman/files/sample-document.pdf` (run from backend/).",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "postman/files/sample-document.pdf"
+                },
+                {
+                  "key": "purpose",
+                  "value": "KYC_DOCUMENT",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.environment.get('kycReady') !== 'true') { console.log('Email and phone not both verified (smsCode not set?): skipped'); pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "pm.environment.set('kycFrontId', pm.response.json().id);",
+                  "pm.test('an identity document', () => pm.expect(pm.response.json().purpose).to.eql('KYC_DOCUMENT'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-070000000009",
+          "name": "Upload the card's back",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/files",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "files"
+              ]
+            },
+            "description": "A KYC_DOCUMENT upload: the card's back. The file is `postman/files/sample-document.pdf` (run from backend/).",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "postman/files/sample-document.pdf"
+                },
+                {
+                  "key": "purpose",
+                  "value": "KYC_DOCUMENT",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.environment.get('kycReady') !== 'true') { console.log('Email and phone not both verified (smsCode not set?): skipped'); pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "pm.environment.set('kycBackId', pm.response.json().id);",
+                  "pm.test('an identity document', () => pm.expect(pm.response.json().purpose).to.eql('KYC_DOCUMENT'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-070000000010",
+          "name": "Upload a selfie holding the card",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/files",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "files"
+              ]
+            },
+            "description": "A KYC_DOCUMENT upload: a selfie holding the card. The file is `postman/files/sample-photo.png` (run from backend/).",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "postman/files/sample-photo.png"
+                },
+                {
+                  "key": "purpose",
+                  "value": "KYC_DOCUMENT",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.environment.get('kycReady') !== 'true') { console.log('Email and phone not both verified (smsCode not set?): skipped'); pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "pm.environment.set('kycSelfieId', pm.response.json().id);",
+                  "pm.test('an identity document', () => pm.expect(pm.response.json().purpose).to.eql('KYC_DOCUMENT'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-070000000011",
+          "name": "Submit (400 card number not 9 digits)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/me/identity-verification",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "identity-verification"
+              ]
+            },
+            "description": "Validation comes first: the card number must be the 9 digits printed on the card.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nin\": \"CF00000000ABCD\",\n  \"cardNumber\": \"12345\",\n  \"surname\": \"NAKATO\",\n  \"givenNames\": \"Sarah Aciro\",\n  \"dateOfBirth\": \"1994-07-21\",\n  \"frontFileId\": \"{{kycFrontId}}\",\n  \"backFileId\": \"{{kycBackId}}\",\n  \"selfieFileId\": \"{{kycSelfieId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+                  "pm.test('code VALIDATION_FAILED', () => pm.expect(pm.response.json().code).to.eql('VALIDATION_FAILED'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-070000000012",
+          "name": "Submit (422 the same upload twice)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/me/identity-verification",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "identity-verification"
+              ]
+            },
+            "description": "Front, back and selfie must be three different uploads.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nin\": \"CF00000000ABCD\",\n  \"cardNumber\": \"012345678\",\n  \"surname\": \"NAKATO\",\n  \"givenNames\": \"Sarah Aciro\",\n  \"dateOfBirth\": \"1994-07-21\",\n  \"frontFileId\": \"{{kycFrontId}}\",\n  \"backFileId\": \"{{kycFrontId}}\",\n  \"selfieFileId\": \"{{kycSelfieId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.environment.get('kycReady') !== 'true') { console.log('Email and phone not both verified (smsCode not set?): skipped'); pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('422 Unprocessable', () => pm.response.to.have.status(422));",
+                  "pm.test('code VERIFICATION_FILES_NOT_DISTINCT', () => pm.expect(pm.response.json().code).to.eql('VERIFICATION_FILES_NOT_DISTINCT'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-070000000013",
+          "name": "Submit my national ID",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/me/identity-verification",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "identity-verification"
+              ]
+            },
+            "description": "A new random NIN each run (CF + 12 letters and digits; the format rule is provisional). The names and date of birth are as printed on the card; once approved they become the account's names.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nin\": \"{{kycNin}}\",\n  \"cardNumber\": \"012345678\",\n  \"surname\": \"NAKATO\",\n  \"givenNames\": \"Sarah Aciro\",\n  \"dateOfBirth\": \"1994-07-21\",\n  \"frontFileId\": \"{{kycFrontId}}\",\n  \"backFileId\": \"{{kycBackId}}\",\n  \"selfieFileId\": \"{{kycSelfieId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.environment.get('kycReady') !== 'true') { console.log('Email and phone not both verified (smsCode not set?): skipped'); pm.execution.skipRequest(); }",
+                  "const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';",
+                  "let nin = 'CF';",
+                  "for (let i = 0; i < 12; i++) nin += chars[Math.floor(Math.random() * chars.length)];",
+                  "pm.environment.set('kycNin', nin);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.environment.set('verificationId', body.id);",
+                  "pm.test('SUBMITTED', () => pm.expect(body.status).to.eql('SUBMITTED'));",
+                  "pm.test('NIN masked', () => pm.expect(body.ninMasked).to.match(/^CF\\*{10}[A-Z0-9]{2}$/));",
+                  "pm.test('card number masked', () => pm.expect(body.cardNumberMasked).to.eql('******678'));",
+                  "pm.test('one at a time', () => pm.expect(body.canSubmit).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-070000000014",
+          "name": "Submit again (409 already open)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/me/identity-verification",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "identity-verification"
+              ]
+            },
+            "description": "One submission waits for review at a time.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nin\": \"CF00000000ABCD\",\n  \"cardNumber\": \"012345678\",\n  \"surname\": \"NAKATO\",\n  \"givenNames\": \"Sarah Aciro\",\n  \"dateOfBirth\": \"1994-07-21\",\n  \"frontFileId\": \"{{kycFrontId}}\",\n  \"backFileId\": \"{{kycBackId}}\",\n  \"selfieFileId\": \"{{kycSelfieId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.environment.get('kycReady') !== 'true') { console.log('Email and phone not both verified (smsCode not set?): skipped'); pm.execution.skipRequest(); }",
+                  "if (!pm.environment.get('verificationId')) { console.log('No submission yet: skipped'); pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('409 Conflict', () => pm.response.to.have.status(409));",
+                  "pm.test('code VERIFICATION_ALREADY_OPEN', () => pm.expect(pm.response.json().code).to.eql('VERIFICATION_ALREADY_OPEN'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-070000000015",
+          "name": "Submit (401 without token)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/me/identity-verification",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "identity-verification"
+              ]
+            },
+            "description": "Needs a sign-in.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nin\": \"{{kycNin}}\",\n  \"cardNumber\": \"012345678\",\n  \"surname\": \"NAKATO\",\n  \"givenNames\": \"Sarah Aciro\",\n  \"dateOfBirth\": \"1994-07-21\",\n  \"frontFileId\": \"{{kycFrontId}}\",\n  \"backFileId\": \"{{kycBackId}}\",\n  \"selfieFileId\": \"{{kycSelfieId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 Unauthorized', () => pm.response.to.have.status(401));",
+                  "pm.test('code UNAUTHENTICATED', () => pm.expect(pm.response.json().code).to.eql('UNAUTHENTICATED'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-070000000016",
+          "name": "My identity verification (SUBMITTED)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/me/identity-verification",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "identity-verification"
+              ]
+            },
+            "description": "Waiting for an officer; the photo links are mine to see."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('verificationId')) { console.log('No submission yet: skipped'); pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('SUBMITTED', () => pm.expect(pm.response.json().status).to.eql('SUBMITTED'));",
+                  "pm.test('photo links', () => pm.expect(pm.response.json().front.url).to.be.a('string'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Admin: review and reject",
+      "item": [
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-070000000017",
+          "name": "Queue summary (403 member)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/identity-verifications/summary",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "identity-verifications",
+                "summary"
+              ]
+            },
+            "description": "A member has no verification:review."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('403 Forbidden', () => pm.response.to.have.status(403));",
+                  "pm.test('code FORBIDDEN', () => pm.expect(pm.response.json().code).to.eql('FORBIDDEN'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-070000000018",
+          "name": "Queue summary",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/identity-verifications/summary",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "identity-verifications",
+                "summary"
+              ]
+            },
+            "description": "How much is waiting, and since when.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{staffAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('staffAccessToken')) { console.log('No staff sign-in: skipped'); pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('counts', () => pm.expect(pm.response.json().waiting).to.be.a('number'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-070000000019",
+          "name": "List open submissions",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/identity-verifications?size=100&sort=submittedAt,desc",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "identity-verifications"
+              ],
+              "query": [
+                {
+                  "key": "size",
+                  "value": "100"
+                },
+                {
+                  "key": "sort",
+                  "value": "submittedAt,desc"
+                }
+              ]
+            },
+            "description": "Open ones (SUBMITTED, IN_REVIEW); oldest first by default, newest first here so this run's is on the first page. Masked NINs, no photos.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{staffAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('staffAccessToken')) { console.log('No staff sign-in: skipped'); pm.execution.skipRequest(); }",
+                  "if (!pm.environment.get('verificationId')) { console.log('No submission yet: skipped'); pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const mine = pm.response.json().items.find(i => i.id === pm.environment.get('verificationId'));",
+                  "pm.test('this run\\'s submission is listed', () => pm.expect(mine).to.be.an('object'));",
+                  "pm.test('no automated check configured', () => pm.expect(mine.dataMatch).to.eql('NOT_CHECKED'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-070000000020",
+          "name": "View the submission",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/identity-verifications/{{verificationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "identity-verifications",
+                "{{verificationId}}"
+              ]
+            },
+            "description": "Everything an officer needs; audited as verification.viewed. A super admin has file:read-sensitive, so the photo links are there.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{staffAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('staffAccessToken')) { console.log('No staff sign-in: skipped'); pm.execution.skipRequest(); }",
+                  "if (!pm.environment.get('verificationId')) { console.log('No submission yet: skipped'); pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json();",
+                  "pm.test('the applicant', () => pm.expect(d.applicant.userId).to.eql(pm.environment.get('userId')));",
+                  "pm.test('photo links', () => pm.expect(d.front.url).to.be.a('string'));",
+                  "pm.test('check not configured', () => pm.expect(d.check.dataMatch).to.eql('NOT_CHECKED'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-070000000021",
+          "name": "View (404 unknown)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/identity-verifications/0193f0a2-7c1e-7d3a-9b2c-000000000000",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "identity-verifications",
+                "0193f0a2-7c1e-7d3a-9b2c-000000000000"
+              ]
+            },
+            "description": "No such submission.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{staffAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('staffAccessToken')) { console.log('No staff sign-in: skipped'); pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404 Not Found', () => pm.response.to.have.status(404));",
+                  "pm.test('code VERIFICATION_NOT_FOUND', () => pm.expect(pm.response.json().code).to.eql('VERIFICATION_NOT_FOUND'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-070000000022",
+          "name": "Approve (409 not claimed)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/identity-verifications/{{verificationId}}/approve",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "identity-verifications",
+                "{{verificationId}}",
+                "approve"
+              ]
+            },
+            "description": "Decide only what you hold.",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{staffAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('staffAccessToken')) { console.log('No staff sign-in: skipped'); pm.execution.skipRequest(); }",
+                  "if (!pm.environment.get('verificationId')) { console.log('No submission yet: skipped'); pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('409 Conflict', () => pm.response.to.have.status(409));",
+                  "pm.test('code VERIFICATION_CLAIM_REQUIRED', () => pm.expect(pm.response.json().code).to.eql('VERIFICATION_CLAIM_REQUIRED'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-070000000023",
+          "name": "Claim the submission",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/identity-verifications/{{verificationId}}/claim",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "identity-verifications",
+                "{{verificationId}}",
+                "claim"
+              ]
+            },
+            "description": "Held for 30 minutes; claiming again renews it.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{staffAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('staffAccessToken')) { console.log('No staff sign-in: skipped'); pm.execution.skipRequest(); }",
+                  "if (!pm.environment.get('verificationId')) { console.log('No submission yet: skipped'); pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('IN_REVIEW', () => pm.expect(pm.response.json().status).to.eql('IN_REVIEW'));",
+                  "pm.test('held', () => pm.expect(pm.response.json().claimedUntil).to.be.a('string'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-070000000024",
+          "name": "Reject (422 OTHER without a note)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/identity-verifications/{{verificationId}}/reject",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "identity-verifications",
+                "{{verificationId}}",
+                "reject"
+              ]
+            },
+            "description": "The member reads the note: OTHER needs one.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"OTHER\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{staffAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('staffAccessToken')) { console.log('No staff sign-in: skipped'); pm.execution.skipRequest(); }",
+                  "if (!pm.environment.get('verificationId')) { console.log('No submission yet: skipped'); pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('422 Unprocessable', () => pm.response.to.have.status(422));",
+                  "pm.test('code REJECTION_NOTE_REQUIRED', () => pm.expect(pm.response.json().code).to.eql('REJECTION_NOTE_REQUIRED'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-070000000025",
+          "name": "Reject: names do not match",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/identity-verifications/{{verificationId}}/reject",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "identity-verifications",
+                "{{verificationId}}",
+                "reject"
+              ]
+            },
+            "description": "The member is told by email and SMS and may submit again. The photos are deleted after 90 days.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"NAME_MISMATCH\",\n  \"note\": \"Use the names exactly as printed on the card\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{staffAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('staffAccessToken')) { console.log('No staff sign-in: skipped'); pm.execution.skipRequest(); }",
+                  "if (!pm.environment.get('verificationId')) { console.log('No submission yet: skipped'); pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('REJECTED', () => pm.expect(pm.response.json().status).to.eql('REJECTED'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Me: after the rejection",
+      "item": [
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-070000000026",
+          "name": "My identity verification (REJECTED)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/me/identity-verification",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "identity-verification"
+              ]
+            },
+            "description": "The reason and the reviewer's note; may submit again."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('staffAccessToken')) { console.log('No staff sign-in: skipped'); pm.execution.skipRequest(); }",
+                  "if (!pm.environment.get('verificationId')) { console.log('No submission yet: skipped'); pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const v = pm.response.json();",
+                  "pm.test('REJECTED', () => pm.expect(v.status).to.eql('REJECTED'));",
+                  "pm.test('reason and note', () => { pm.expect(v.rejectionReason).to.eql('NAME_MISMATCH'); pm.expect(v.note).to.include('exactly'); });",
+                  "pm.test('may submit again', () => pm.expect(v.canSubmit).to.eql(true));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-070000000027",
+          "name": "Upload the front again",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/files",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "files"
+              ]
+            },
+            "description": "A KYC_DOCUMENT upload: the card's front, second try. The file is `postman/files/sample-document.pdf` (run from backend/).",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "postman/files/sample-document.pdf"
+                },
+                {
+                  "key": "purpose",
+                  "value": "KYC_DOCUMENT",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.environment.get('kycReady') !== 'true') { console.log('Email and phone not both verified (smsCode not set?): skipped'); pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "pm.environment.set('kycFrontId', pm.response.json().id);",
+                  "pm.test('an identity document', () => pm.expect(pm.response.json().purpose).to.eql('KYC_DOCUMENT'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-070000000028",
+          "name": "Upload the back again",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/files",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "files"
+              ]
+            },
+            "description": "A KYC_DOCUMENT upload: the card's back, second try. The file is `postman/files/sample-document.pdf` (run from backend/).",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "postman/files/sample-document.pdf"
+                },
+                {
+                  "key": "purpose",
+                  "value": "KYC_DOCUMENT",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.environment.get('kycReady') !== 'true') { console.log('Email and phone not both verified (smsCode not set?): skipped'); pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "pm.environment.set('kycBackId', pm.response.json().id);",
+                  "pm.test('an identity document', () => pm.expect(pm.response.json().purpose).to.eql('KYC_DOCUMENT'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-070000000029",
+          "name": "Upload the selfie again",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/files",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "files"
+              ]
+            },
+            "description": "A KYC_DOCUMENT upload: a selfie, second try. The file is `postman/files/sample-photo.png` (run from backend/).",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "postman/files/sample-photo.png"
+                },
+                {
+                  "key": "purpose",
+                  "value": "KYC_DOCUMENT",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.environment.get('kycReady') !== 'true') { console.log('Email and phone not both verified (smsCode not set?): skipped'); pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "pm.environment.set('kycSelfieId', pm.response.json().id);",
+                  "pm.test('an identity document', () => pm.expect(pm.response.json().purpose).to.eql('KYC_DOCUMENT'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-070000000030",
+          "name": "Submit again after the rejection",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/me/identity-verification",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "identity-verification"
+              ]
+            },
+            "description": "Same NIN, new uploads. Counts towards the 5 submissions in 30 days.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nin\": \"{{kycNin}}\",\n  \"cardNumber\": \"012345678\",\n  \"surname\": \"NAKATO\",\n  \"givenNames\": \"Sarah Aciro\",\n  \"dateOfBirth\": \"1994-07-21\",\n  \"frontFileId\": \"{{kycFrontId}}\",\n  \"backFileId\": \"{{kycBackId}}\",\n  \"selfieFileId\": \"{{kycSelfieId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.environment.get('kycReady') !== 'true') { console.log('Email and phone not both verified (smsCode not set?): skipped'); pm.execution.skipRequest(); }",
+                  "if (!pm.environment.get('staffAccessToken')) { console.log('No staff sign-in: skipped'); pm.execution.skipRequest(); }",
+                  "if (!pm.environment.get('verificationId')) { console.log('No submission yet: skipped'); pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "pm.environment.set('verificationId', pm.response.json().id);",
+                  "pm.test('SUBMITTED', () => pm.expect(pm.response.json().status).to.eql('SUBMITTED'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Admin: approve, reveal, revoke",
+      "item": [
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-070000000031",
+          "name": "Claim the second submission",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/identity-verifications/{{verificationId}}/claim",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "identity-verifications",
+                "{{verificationId}}",
+                "claim"
+              ]
+            },
+            "description": "Take it before deciding.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{staffAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('staffAccessToken')) { console.log('No staff sign-in: skipped'); pm.execution.skipRequest(); }",
+                  "if (!pm.environment.get('verificationId')) { console.log('No submission yet: skipped'); pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('IN_REVIEW', () => pm.expect(pm.response.json().status).to.eql('IN_REVIEW'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-070000000032",
+          "name": "Approve",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/identity-verifications/{{verificationId}}/approve",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "identity-verifications",
+                "{{verificationId}}",
+                "approve"
+              ]
+            },
+            "description": "The account becomes identity-verified and takes the names on the card; the member is told.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"note\": \"Card clear, names and date of birth match\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{staffAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('staffAccessToken')) { console.log('No staff sign-in: skipped'); pm.execution.skipRequest(); }",
+                  "if (!pm.environment.get('verificationId')) { console.log('No submission yet: skipped'); pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('VERIFIED', () => pm.expect(pm.response.json().status).to.eql('VERIFIED'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-070000000033",
+          "name": "Approve again (409 already decided)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/identity-verifications/{{verificationId}}/approve",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "identity-verifications",
+                "{{verificationId}}",
+                "approve"
+              ]
+            },
+            "description": "A decision is final.",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{staffAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('staffAccessToken')) { console.log('No staff sign-in: skipped'); pm.execution.skipRequest(); }",
+                  "if (!pm.environment.get('verificationId')) { console.log('No submission yet: skipped'); pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('409 Conflict', () => pm.response.to.have.status(409));",
+                  "pm.test('code VERIFICATION_STATUS_CONFLICT', () => pm.expect(pm.response.json().code).to.eql('VERIFICATION_STATUS_CONFLICT'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-070000000034",
+          "name": "Me: identity verified, names from the card",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me"
+              ]
+            },
+            "description": "The account's names are now the ones on the card."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('staffAccessToken')) { console.log('No staff sign-in: skipped'); pm.execution.skipRequest(); }",
+                  "if (!pm.environment.get('verificationId')) { console.log('No submission yet: skipped'); pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const me = pm.response.json();",
+                  "pm.test('identity verified', () => pm.expect(me.identityVerified).to.eql(true));",
+                  "pm.test('names from the card', () => { pm.expect(me.firstName).to.eql('Sarah Aciro'); pm.expect(me.lastName).to.eql('NAKATO'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-070000000035",
+          "name": "Reveal the NIN (403 member)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/identity-verifications/{{verificationId}}/nin",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "identity-verifications",
+                "{{verificationId}}",
+                "nin"
+              ]
+            },
+            "description": "Needs nin:read-full.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Curious\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('verificationId')) { console.log('No submission yet: skipped'); pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('403 Forbidden', () => pm.response.to.have.status(403));",
+                  "pm.test('code FORBIDDEN', () => pm.expect(pm.response.json().code).to.eql('FORBIDDEN'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-070000000036",
+          "name": "Reveal the NIN (400 no reason)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/identity-verifications/{{verificationId}}/nin",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "identity-verifications",
+                "{{verificationId}}",
+                "nin"
+              ]
+            },
+            "description": "Every reveal needs a reason for the audit log.",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{staffAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('staffAccessToken')) { console.log('No staff sign-in: skipped'); pm.execution.skipRequest(); }",
+                  "if (!pm.environment.get('verificationId')) { console.log('No submission yet: skipped'); pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+                  "pm.test('code VALIDATION_FAILED', () => pm.expect(pm.response.json().code).to.eql('VALIDATION_FAILED'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-070000000037",
+          "name": "Reveal the full NIN and card number",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/identity-verifications/{{verificationId}}/nin",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "identity-verifications",
+                "{{verificationId}}",
+                "nin"
+              ]
+            },
+            "description": "Audited as verification.nin_revealed with the reason (never the numbers). Never cached.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Card photo unreadable, ticket SUP-2026-000123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{staffAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('staffAccessToken')) { console.log('No staff sign-in: skipped'); pm.execution.skipRequest(); }",
+                  "if (!pm.environment.get('verificationId')) { console.log('No submission yet: skipped'); pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('the NIN as submitted', () => pm.expect(pm.response.json().nin).to.eql(pm.environment.get('kycNin')));",
+                  "pm.test('the card number', () => pm.expect(pm.response.json().cardNumber).to.eql('012345678'));",
+                  "pm.test('not cached', () => pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-070000000038",
+          "name": "Revoke the verified identity",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/identity-verifications/{{verificationId}}/revoke",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "identity-verifications",
+                "{{verificationId}}",
+                "revoke"
+              ]
+            },
+            "description": "Found to be false: the account loses its verified status at once; the photos are kept 2 years.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Card reported stolen, ticket SUP-2026-000124\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{staffAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('staffAccessToken')) { console.log('No staff sign-in: skipped'); pm.execution.skipRequest(); }",
+                  "if (!pm.environment.get('verificationId')) { console.log('No submission yet: skipped'); pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('REVOKED', () => pm.expect(pm.response.json().status).to.eql('REVOKED'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-070000000039",
+          "name": "Revoke (409 not verified)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/identity-verifications/{{verificationId}}/revoke",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "identity-verifications",
+                "{{verificationId}}",
+                "revoke"
+              ]
+            },
+            "description": "Only a VERIFIED identity can be revoked.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Again\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{staffAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('staffAccessToken')) { console.log('No staff sign-in: skipped'); pm.execution.skipRequest(); }",
+                  "if (!pm.environment.get('verificationId')) { console.log('No submission yet: skipped'); pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('409 Conflict', () => pm.response.to.have.status(409));",
+                  "pm.test('code VERIFICATION_STATUS_CONFLICT', () => pm.expect(pm.response.json().code).to.eql('VERIFICATION_STATUS_CONFLICT'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Me: after the revocation",
+      "item": [
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-070000000040",
+          "name": "Me: no longer identity-verified",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me"
+              ]
+            },
+            "description": "The names stay; the verification is gone."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('staffAccessToken')) { console.log('No staff sign-in: skipped'); pm.execution.skipRequest(); }",
+                  "if (!pm.environment.get('verificationId')) { console.log('No submission yet: skipped'); pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('not verified', () => pm.expect(pm.response.json().identityVerified).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-070000000041",
+          "name": "Submit (422 blocked after a revocation)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/me/identity-verification",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "identity-verification"
+              ]
+            },
+            "description": "A new submission goes through support.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nin\": \"{{kycNin}}\",\n  \"cardNumber\": \"012345678\",\n  \"surname\": \"NAKATO\",\n  \"givenNames\": \"Sarah Aciro\",\n  \"dateOfBirth\": \"1994-07-21\",\n  \"frontFileId\": \"{{kycFrontId}}\",\n  \"backFileId\": \"{{kycBackId}}\",\n  \"selfieFileId\": \"{{kycSelfieId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.environment.get('kycReady') !== 'true') { console.log('Email and phone not both verified (smsCode not set?): skipped'); pm.execution.skipRequest(); }",
+                  "if (!pm.environment.get('staffAccessToken')) { console.log('No staff sign-in: skipped'); pm.execution.skipRequest(); }",
+                  "if (!pm.environment.get('verificationId')) { console.log('No submission yet: skipped'); pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('422 Unprocessable', () => pm.response.to.have.status(422));",
+                  "pm.test('code VERIFICATION_BLOCKED', () => pm.expect(pm.response.json().code).to.eql('VERIFICATION_BLOCKED'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Admin: the queue",
+      "item": [
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-070000000042",
+          "name": "Claim the next submission",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/identity-verifications/next",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "identity-verifications",
+                "next"
+              ]
+            },
+            "description": "The one you hold, else the oldest free one (never your own). 204 when nothing is waiting. In a shared dev database this may claim someone else's submission: the next request gives it back.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{staffAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('staffAccessToken')) { console.log('No staff sign-in: skipped'); pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 or 204', () => pm.expect(pm.response.code).to.be.oneOf([200, 204]));",
+                  "pm.environment.set('nextVerificationId', pm.response.code === 200 ? pm.response.json().id : '');",
+                  "if (pm.response.code === 200) pm.test('claimed for me', () => pm.expect(pm.response.json().status).to.eql('IN_REVIEW'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-070000000043",
+          "name": "Release that claim",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/identity-verifications/{{nextVerificationId}}/claim",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "identity-verifications",
+                "{{nextVerificationId}}",
+                "claim"
+              ]
+            },
+            "description": "Back to the queue, untouched. Skipped when next answered 204.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{staffAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('staffAccessToken')) { console.log('No staff sign-in: skipped'); pm.execution.skipRequest(); }",
+                  "if (!pm.environment.get('nextVerificationId')) { console.log('Nothing claimed: skipped'); pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('204 No Content', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-070000000044",
+          "name": "List (401 without token)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/identity-verifications",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "identity-verifications"
+              ]
+            },
+            "description": "Needs a sign-in.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 Unauthorized', () => pm.response.to.have.status(401));",
+                  "pm.test('code UNAUTHENTICATED', () => pm.expect(pm.response.json().code).to.eql('UNAUTHENTICATED'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

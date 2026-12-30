@@ -18,6 +18,10 @@ record AccountResponse(
         @Schema(example = "+256772123456") String phone,
         boolean emailVerified,
         boolean phoneVerified,
+
+        @Schema(description = "Staff verified the national ID; the names are then the ones on the card")
+        boolean identityVerified,
+
         @Schema(example = "[\"MEMBER\"]") List<String> roles) {
 
     static AccountResponse of(AccountSummary account) {
@@ -30,6 +34,7 @@ record AccountResponse(
                 account.phone(),
                 account.emailVerified(),
                 account.phoneVerified(),
+                account.identityVerified(),
                 account.roles().stream().sorted().toList());
     }
 }

@@ -41,6 +41,11 @@ public final class Permissions {
     // ----- files (M6) -----
     public static final String FILE_READ_SENSITIVE = "file:read-sensitive";
 
+    // ----- verification: national ID reviews (M7) -----
+    public static final String VERIFICATION_REVIEW = "verification:review";
+    public static final String VERIFICATION_REVOKE = "verification:revoke";
+    public static final String NIN_READ_FULL = "nin:read-full";
+
     static final Pattern FORMAT = Pattern.compile("[a-z]+(-[a-z]+)*:[a-z]+(-[a-z]+)*");
     private static final Set<String> ALL = collect();
 

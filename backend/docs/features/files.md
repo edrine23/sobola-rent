@@ -81,7 +81,8 @@ filesApi.linksForCurrentUser(fileId);         // for your own responses
 
 Every method joins the caller's transaction. To let others read your purpose's files, register a
 `FileAccessPolicy` bean for it (deny by default). `identity` uses `FilesApi` for the profile
-photo; `verification`, `landlords`, `listings` and `maintenance` will do the same.
+photo, and `verification` for identity documents (M7, with a `FileAccessPolicy` that lets the
+officer holding a claim open its photos); `landlords`, `listings` and `maintenance` will do the same.
 
 ## Configuration
 

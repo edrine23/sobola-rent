@@ -14,6 +14,7 @@ public record AccountSummary(
         String phone,
         boolean emailVerified,
         boolean phoneVerified,
+        boolean identityVerified,
         Set<String> roles) {
 
     /** Call with roles loaded ({@code findWithRolesById}). */
@@ -27,6 +28,7 @@ public record AccountSummary(
                 user.getPhone(),
                 user.isEmailVerified(),
                 user.isPhoneVerified(),
+                user.isIdentityVerified(),
                 user.roleCodes());
     }
 }

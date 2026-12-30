@@ -52,7 +52,7 @@ apart. The system runs as one container behind Caddy on EC2 `af-south-1`.
 
 ```
 platform ◄── every module
-notifications ◄── identity, tenancy, subscriptions, … (they call NotificationsApi; ADR 0002)
+notifications ◄── identity, verification, tenancy, subscriptions, … (they call NotificationsApi; ADR 0002)
 identity ◄── verification, legal, payments, subscriptions, landlords, …
 files ◄── identity (profile photo), verification, landlords, listings, maintenance (files → platform only; ADR 0003)
 payments ◄── subscriptions, rent
@@ -74,7 +74,7 @@ Status: ⬜ not started · 🟨 in progress · ✅ done
 | M4 | Notifications | notifications | ✅ | `M04-notifications` |
 | M5 | Identity B: verification, recovery, staff | identity | ✅ | `M05-identity-staff` |
 | M6 | Files | files | ✅ | `M06-files` |
-| M7 | Identity verification (NIN / KYC) | verification | ⬜ | `M07-verification` |
+| M7 | Identity verification (NIN / KYC) | verification | ✅ | `M07-verification` |
 | M8 | Legal | legal | ⬜ | `M08-legal` |
 | M9 | Payments core | payments | ⬜ | `M09-payments` |
 | M10 | Subscriptions | subscriptions | ⬜ | `M10-subscriptions` |
@@ -258,7 +258,7 @@ Part B (staff and admin actions on users):
 - [x] Postman `M06-files`
 - **Postman `M06-files`:** upload (form-data), metadata, signed content link, profile photo, rejection cases (bad type, EICAR, quota)
 
-### M7: Identity verification (NIN / KYC) ⬜
+### M7: Identity verification (NIN / KYC) ✅
 **OLD:** `feature/verification/**`, `V11__identity_verification.sql`, `docs/features/verification.md`
 - Endpoints:
   - `GET /me/identity-verification`, `POST /me/identity-verification`
@@ -276,6 +276,11 @@ Part B (staff and admin actions on users):
   - A NIN already verified elsewhere is flagged through a blind index and blocks approval.
   - Approval replaces the account's names with the ones on the card.
   - Retention: 90 days after a rejection, 730 days after a revocation.
+- [x] Endpoints and rules above in module `verification` (depends on identity, files, notifications); `IdentityApi` (new) records the verified names; `VerificationApi` for later modules; `KycFileAccessPolicy` lets the claim holder open the photos
+- [x] The 9-digit card number is collected and sealed; an `IdentityChecker` seam runs an automated check in a background job, with separate data and face results; only `ManualReviewOnly` ships (ADR 0004)
+- [x] Migrations `V014__identity_verified_identity` and `V015__verification_identity_checks` (`identity_verification`; `verification:review`, `verification:revoke`, `nin:read-full`)
+- [x] Tests: verification integration (each rule, 401/403/404, claims, duplicates, reveal, revoke, files access), check job integration, domain and NIN sealing unit tests
+- [x] Postman `M07-verification`
 - **Postman `M07-verification`:** member submits (using M6 file ids), officer queue, claim, approve or reject, NIN reveal (audited)
 
 ### M8: Legal ⬜
@@ -455,3 +460,4 @@ Part B (staff and admin actions on users):
 | 2026-12-29 | M5 split into two PRs: A (one-time codes: verification, password recovery, contact change, `V010`) and B (staff and admin actions on users). Part A ports the old rules (6 digits, HMAC under `VERIFICATION_CODE_SECRET`, 15 min, 5 tries, 60 s / 5 an hour / 10 SMS a day per number, silent `forgot`, code checked before anything in `reset`). Differences from the old code: a reset and a confirmed contact change also move the token cut-off, so live access tokens stop at once (the old code only revoked refresh tokens); settings renamed `IDENTITY_CODE_*` and `IDENTITY_PASSWORD_*_PER_IP_PER_HOUR`; templates are `messages.properties` keys. identity now declares `allowedDependencies = "notifications"`. The app refuses to start without a 32-byte `VERIFICATION_CODE_SECRET` (dev has a fallback). |
 | 2026-12-29 | M5 done with part B (`V011__identity_staff`). Permissions as approved: SUPER_ADMIN and PLATFORM_ADMIN get all eight (`staff:create`, `staff:manage-roles`, `staff:deactivate`, `user:read`, `user:suspend`, `user:reactivate`, `user:force-logout`, `user:release-phone`); SUPPORT_ADMIN `user:read`, suspend, force-logout and release-phone; FINANCE_ADMIN, VERIFICATION_OFFICER and CASE_OFFICER `user:read`. Differences from the old code: viewing and looking up an account apply the staff hierarchy too (the old code let any `user:read` holder see anyone); suspend, deactivate, release-phone and force-logout also move the token cut-off, so live access tokens stop at once; actor levels are read from the database on every action. The staff list stays visible to every `user:read` holder. Accepting an invitation is limited to 30 an hour per address (new). Audit `user.sessions_revoked` is now `user.sessions_ended`. |
 | 2026-12-29 | M6 done (`V012__files_storage`, `V013__identity_profile_photo`). Approved: AWS SDK v2 S3 (Apache 4 client) and TwelveMonkeys JPEG/WebP; `files` depends on `platform` only and `identity` on `files` (ADR 0003, removing the cycle in the diagram); `file:read-sensitive` for SUPER_ADMIN and VERIFICATION_OFFICER. `apache5-client` is excluded from the S3 dependency so Spring's `RestClient` keeps its client (no hidden retries on SMS calls). Differences from the old code: table `stored_file` (was `files`) with `sealed` (was `encrypted`); settings renamed `FILES_*`; the jobs use JPA, not plain SQL, on the same table; an empty upload is 400 (was 422). |
+| 2026-12-30 | M7 done in one PR (`V014__identity_verified_identity`, `V015__verification_identity_checks`). Approved: `verification` depends on identity, files and notifications; new public `IdentityApi` (find an account, record or clear a verified identity) and `VerificationApi` (`isVerified`, `verifiedIdentity`); permissions `verification:review` (SUPER_ADMIN, PLATFORM_ADMIN, VERIFICATION_OFFICER), `verification:revoke` (SUPER_ADMIN, PLATFORM_ADMIN), `nin:read-full` (SUPER_ADMIN, VERIFICATION_OFFICER); the NIN rule stays provisional. After reviewing Laboremus Streamline: a person always decides, the 9-digit card number is collected now (sealed, revealed with the NIN), and an automated NIRA check can be added as an `IdentityChecker` adapter run by a background job, with data and face results stored apart; M7 ships only `ManualReviewOnly` (ADR 0004). Differences from the old code: table `identity_verification` (singular) without `deleted_at`; data and face match columns replace `check_result`; settings renamed `VERIFICATION_*` (`KYC_*_DOCUMENT_RETENTION_DAYS` became `VERIFICATION_*_FILES_RETENTION_DAYS`) plus `VERIFICATION_CHECK_MAX_ATTEMPTS`; `AuthenticatedUser` carries no verification flags (verification asks `IdentityApi`, so no cache refresh); `EMAIL_NOT_VERIFIED` and `PHONE_NOT_VERIFIED` are verification error codes; revealing and revoking also refuse your own submission; the reveal returns the card number too and is `no-store`; message text lives in `messages.properties`. |

@@ -14,6 +14,10 @@ record MeResponse(
         String phone,
         boolean emailVerified,
         boolean phoneVerified,
+
+        @Schema(description = "Staff verified my national ID; my names are then the ones on the card")
+        boolean identityVerified,
+
         List<String> roles,
         List<String> permissions,
         boolean mustChangePassword,
@@ -32,6 +36,7 @@ record MeResponse(
                 account.phone(),
                 account.emailVerified(),
                 account.phoneVerified(),
+                account.identityVerified(),
                 account.roles(),
                 profile.permissions().stream().sorted().toList(),
                 profile.mustChangePassword(),

@@ -25,6 +25,9 @@ record AdminAccountResponse(
         boolean emailVerified,
         boolean phoneVerified,
 
+        @Schema(description = "Staff verified the national ID (verification module)")
+        boolean identityVerified,
+
         @Schema(description = "Holds at least one staff role")
         boolean staff,
 
@@ -46,6 +49,7 @@ record AdminAccountResponse(
                 view.status(),
                 view.emailVerified(),
                 view.phoneVerified(),
+                view.identityVerified(),
                 view.staff(),
                 view.roles().stream().sorted().toList(),
                 view.invitationPending(),
