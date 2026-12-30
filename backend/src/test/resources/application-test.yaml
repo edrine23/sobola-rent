@@ -36,6 +36,10 @@ app:
     encryption-key: dGVzdC1vbmx5LWZpbGUtZW5jcnlwdGlvbi1rZXktMzI=
     jobs:
       maintenance-cron: "-"
+  verification:
+    nin-encryption-key: dGVzdC1vbmx5LW5pbi1lbmNyeXB0aW9uLWtleS0zMmI=
+    jobs:
+      check-cron: "-"
   storage:
     store: LOCAL
     local:

@@ -132,6 +132,11 @@ app:
     # Seals identity and landlord documents and signs private links: 32 random bytes,
     # openssl rand -base64 32 (dev has a fallback). Losing it makes sealed documents unreadable.
     encryption-key: ${FILE_ENCRYPTION_KEY:}
+  verification:
+    # Seals NINs and card numbers and keys the NIN blind index: 32 random bytes,
+    # openssl rand -base64 32 (dev has a fallback). Losing it makes stored NINs unreadable and breaks
+    # duplicate detection: back it up like the database.
+    nin-encryption-key: ${NIN_ENCRYPTION_KEY:}
   storage:
     store: ${STORAGE_STORE:LOCAL}            # LOCAL (dev and tests only) or S3
     local:

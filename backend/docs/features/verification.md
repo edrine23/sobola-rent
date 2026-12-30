@@ -1,13 +1,9 @@
-# Feature 5: Identity verification
+# Identity verification (M7)
 
-A member proves who they are with their national ID; staff review it. Enrollment as a tenant and
-landlord applications will require it. Package `feature/verification`. Decisions V1–V12
-(5 Nov 2026).
-
-| Slice | Branch | Status |
-|---|---|---|
-| 5a member submission, staff queue, claims, decisions, revoke, NIN reveal (V11) | `feature/verification-identity` | **this PR** |
-| automated check through a vendor (Smile ID or NIRA) behind `IdentityChecker` | later | |
+A member proves who they are with their national ID; staff review it. Tenancy and landlord
+applications will require it. Module `com.sobolarent.verification` (depends on `identity`,
+`files` and `notifications`). Migrations `V014__identity_verified_identity.sql` and
+`V015__verification_identity_checks.sql`. Decision: [ADR 0004](../decisions/0004-manual-review-with-a-check-seam.md).
 
 ## For client developers: the member flow
 
@@ -18,39 +14,47 @@ landlord applications will require it. Package `feature/verification`. Decisions
 3. `POST /api/v1/me/identity-verification`:
 
 ```json
-{ "nin": "CM1234567890AB", "surname": "OKELLO", "givenNames": "Jane Mary",
-  "dateOfBirth": "1995-03-14", "frontFileId": "…", "backFileId": "…", "selfieFileId": "…" }
+{ "nin": "CM95012345ABCD", "cardNumber": "012345678", "surname": "OKELLO",
+  "givenNames": "Jane Mary", "dateOfBirth": "1995-03-14",
+  "frontFileId": "…", "backFileId": "…", "selfieFileId": "…" }
 ```
 
 4. Show `GET /api/v1/me/identity-verification`: `status` is `NOT_STARTED`, `SUBMITTED`,
    `IN_REVIEW`, `VERIFIED`, `REJECTED` or `REVOKED`. After a rejection, show `rejectionReason`
    and `note`; offer "submit again" only when `canSubmit` is true.
-5. `GET /api/v1/me` now has `identityVerified`. Once verified, the names on the account are the
-   ones from the card and only support can change them.
+5. `GET /api/v1/me` has `identityVerified`. Once verified, the account's names are the ones on the
+   card (given names as first name, surname as last name); only support can change them.
 
 | Error | When |
 |---|---|
+| 400 `VALIDATION_FAILED` | a missing field, a NIN that is not 14 letters and digits starting with 2 letters, a card number that is not 9 digits, a name over 50 characters |
+| 404 `FILE_NOT_FOUND` | an upload that does not exist or is not the member's (nothing is kept) |
 | 409 `VERIFICATION_ALREADY_OPEN` / `IDENTITY_ALREADY_VERIFIED` | one at a time; already done |
-| 422 `UNDERAGE` / `DATE_OF_BIRTH_INVALID` | under 18; future or > 120 years |
+| 409 `FILE_NOT_READY` / `FILE_ALREADY_ATTACHED` | an upload still being scanned; already used |
+| 422 `UNDERAGE` / `DATE_OF_BIRTH_INVALID` | under 18; in the future or over 120 years ago |
 | 422 `VERIFICATION_BLOCKED` | after a DUPLICATE or SUSPECTED_FRAUD rejection, or a revocation: contact support |
 | 422 `VERIFICATION_FILES_NOT_DISTINCT` | the same upload used twice |
 | 422 `STAFF_ACCOUNT_NOT_ELIGIBLE` | staff accounts are not verified as members |
+| 422 `FILE_WRONG_PURPOSE` | an upload made for another purpose |
 | 429 `VERIFICATION_SUBMISSION_LIMIT` | more than 5 submissions in 30 days; see `Retry-After` |
-| 403 `IDENTITY_NOT_VERIFIED` | any later action that needs a verified identity |
 
 ## Staff endpoints (`/api/v1/admin/identity-verifications`)
 
 | Endpoint | Permission | Notes |
 |---|---|---|
 | `GET /summary` | `verification:review` | waiting, in review, oldest |
-| `GET ?status=&page=&size=&sort=` | `verification:review` | open ones oldest first by default; masked NIN, `possibleDuplicate` |
+| `GET ?status=&page=&size=&sort=` | `verification:review` | open ones oldest first by default; masked NIN, `possibleDuplicate`, check results |
 | `GET /{id}` | `verification:review` | full view, **audited** `verification.viewed` |
 | `POST /next` | `verification:review` | the one you hold, else claims the oldest free one; 204 when empty |
 | `POST /{id}/claim` · `DELETE /{id}/claim` | `verification:review` | take / renew · give back |
-| `POST /{id}/approve` `{"note"?}` | `verification:review` | you must hold the claim |
+| `POST /{id}/approve` `{"note"?}` | `verification:review` | you must hold the claim; body optional |
 | `POST /{id}/reject` `{"reason","note"?}` | `verification:review` | note required for `OTHER`; the member reads it |
 | `POST /{id}/revoke` `{"reason"}` | `verification:revoke` | VERIFIED only |
-| `POST /{id}/nin` `{"reason"}` | `nin:read-full` | the full NIN, **audited** with the reason |
+| `POST /{id}/nin` `{"reason"}` | `nin:read-full` | the full NIN and card number, **audited** with the reason, `Cache-Control: no-store` |
+
+Errors: 404 `VERIFICATION_NOT_FOUND`; 403 `CANNOT_REVIEW_OWN_VERIFICATION`; 409
+`VERIFICATION_CLAIMED_BY_ANOTHER`, `VERIFICATION_CLAIM_REQUIRED`, `VERIFICATION_STATUS_CONFLICT`,
+`NIN_ALREADY_VERIFIED`; 422 `REJECTION_NOTE_REQUIRED`.
 
 Rejection reasons: `BLURRY_DOCUMENT`, `NAME_MISMATCH`, `DOB_MISMATCH`, `EXPIRED_DOCUMENT`,
 `SELFIE_MISMATCH`, `DUPLICATE`, `SUSPECTED_FRAUD`, `OTHER`.
@@ -61,60 +65,129 @@ Rejection reasons: `BLURRY_DOCUMENT`, `NAME_MISMATCH`, `DOB_MISMATCH`, `EXPIRED_
 | PLATFORM_ADMIN | yes | yes | no | only while holding the claim |
 | VERIFICATION_OFFICER | yes | no | yes | always (`file:read-sensitive`) |
 
-Every staff view of a photo is audited by Files (`file.viewed`).
+Every staff view of a photo is audited by the files module (`file.viewed`). The subjects are
+always members (staff cannot submit), so the staff hierarchy does not apply here.
 
 ## Rules
 
-- **Claims (V7)**: one officer per submission. A claim lasts
-  `IDENTITY_VERIFICATION_CLAIM_MINUTES` (30) and then anyone may take it over. `next` uses
-  `FOR UPDATE SKIP LOCKED`, so two officers asking together get different rows. Nobody reviews
-  their own submission (403 `CANNOT_REVIEW_OWN_VERIFICATION`).
-- **Duplicates (V4)**: a NIN already verified on another account is accepted, flagged
-  (`possibleDuplicate`, `sameNinElsewhere`), and cannot be approved (409
-  `NIN_ALREADY_VERIFIED`): reject it as DUPLICATE. A unique index on verified NINs settles races.
-- **Approval (V5, V12)**: in one transaction the row becomes VERIFIED, Identity adopts the given
-  names and surname as first and last name, sets `users.identity_verified_at` and refreshes the
-  cached snapshot after commit. Email and SMS go to the member (V11).
-- **Revocation**: clears the account's verified status at once; a new submission needs support.
-- **Retention (V10, settings)**: photos of a verified identity are kept;
-  `KYC_REJECTED_DOCUMENT_RETENTION_DAYS` (90) after a rejection, `KYC_REVOKED_DOCUMENT_RETENTION_DAYS`
-  (730) after a revocation. Deleting a verified member's photos 2 years after account closure
-  comes with member account closure. Counsel to confirm the numbers before launch.
+- **Who may submit**: a verified email and phone, not a staff account, 18 or older on the date of
+  birth given (business date in Kampala), three different uploads of the member's own with purpose
+  `KYC_DOCUMENT`. One open submission at a time; none after a verification. A per-member advisory
+  lock stops a double tap creating two.
+- **Limit**: `VERIFICATION_SUBMISSIONS_PER_30_DAYS` (5) counts every submission, rejected ones
+  included; the 429 says when the oldest leaves the window.
+- **Blocked**: after a DUPLICATE or SUSPECTED_FRAUD rejection, or a revocation, a new submission
+  needs support (422 `VERIFICATION_BLOCKED`).
+- **Claims**: one officer per submission. A claim lasts `VERIFICATION_CLAIM_MINUTES` (30) and then
+  anyone may take it over. `next` uses `FOR UPDATE SKIP LOCKED`, so two officers asking together
+  get different rows. Nobody reviews, revokes or reveals their own submission, even a member who
+  later became staff (403 `CANNOT_REVIEW_OWN_VERIFICATION`). `@Version` turns two officers acting
+  at the same moment into a 409 `CONCURRENT_UPDATE`.
+- **Duplicates**: a NIN already verified on another account is accepted, flagged
+  (`possibleDuplicate`, `sameNinElsewhere`), and cannot be approved (409 `NIN_ALREADY_VERIFIED`):
+  reject it as DUPLICATE. A unique index on verified NINs settles a race.
+- **Approval**: in one transaction the row becomes VERIFIED, identity adopts the given names and
+  surname as first and last name and sets `user_account.identity_verified_at`
+  (`IdentityApi.recordVerifiedIdentity`), and the member is told by email and SMS. An approval note
+  stays internal.
+- **Rejection**: the member is told the reason, the reviewer's note, and whether they may submit
+  again.
+- **Revocation**: clears the account's verified status at once
+  (`IdentityApi.clearVerifiedIdentity`); the names stay; the member is told; a new submission needs
+  support.
+- **Retention**: photos of a verified identity are kept; `VERIFICATION_REJECTED_FILES_RETENTION_DAYS`
+  (90) after a rejection, `VERIFICATION_REVOKED_FILES_RETENTION_DAYS` (730) after a revocation (the
+  files module deletes them then). Deleting a verified member's photos after account closure comes
+  with account closure. Counsel to confirm the numbers before launch.
 
-## Concepts
+## The automated check (ADR 0004)
 
-- **Blind index**: an encrypted value can't carry a unique index, because the same NIN
-  encrypts differently every time. We also store `HMAC(key, NIN)`, which is always the same for
-  the same NIN, so the database can enforce uniqueness and find duplicates. Without the key, the
-  hash can't be turned back into the NIN. A plain SHA-256 would not be enough: there are few
-  enough possible NINs to try them all.
-- **Claim with a lease**: a claim is a row lock that people can see and that runs out on its
-  own. It stops duplicate or contradictory reviews, and a closed laptop can't block an item.
+An `IdentityChecker` may check the typed details (data match) and the selfie (face match) against
+NIRA's records, through a provider. It **never decides**: the officer sees `check.dataMatch`,
+`check.faceMatch`, the provider and its explanation next to the photos.
+
+- M7 ships only `ManualReviewOnly`: `enabled()` is false, every submission is stored `NOT_CHECKED`
+  and nothing is queued.
+- With a provider, a submission starts `PENDING`. `RunIdentityChecks` (job `verification.checks`,
+  every minute, ShedLock) asks the provider outside any transaction; PENDING answers are asked again
+  with the provider's reference; a failure counts as an attempt; after
+  `VERIFICATION_CHECK_MAX_ATTEMPTS` (10) the open results become `ERROR`.
+- Results: `NOT_CHECKED`, `PENDING`, `MATCH`, `MISMATCH`, `NOT_FOUND`, `ERROR`.
+
+## Settings (runtime)
+
+| Key | Default | Range |
+|---|---|---|
+| `VERIFICATION_SUBMISSIONS_PER_30_DAYS` | 5 | 1–50 |
+| `VERIFICATION_CLAIM_MINUTES` | 30 | 5–480 |
+| `VERIFICATION_REJECTED_FILES_RETENTION_DAYS` | 90 | 7–3650 |
+| `VERIFICATION_REVOKED_FILES_RETENTION_DAYS` | 730 | 30–3650 |
+| `VERIFICATION_CHECK_MAX_ATTEMPTS` | 10 | 1–100 |
+
+## Configuration
+
+| Variable | Prod | Dev / tests |
+|---|---|---|
+| `NIN_ENCRYPTION_KEY` | required (32 random bytes, Base64: `openssl rand -base64 32`), **back it up** | built-in fallback |
+
+Without the key stored NINs and card numbers can never be read again and duplicates go undetected.
+`app.verification.jobs.check-cron` (every minute; `-` in tests).
 
 ## For feature developers
 
 ```java
-currentUser.requireVerifiedIdentity();                 // the signed-in member (403 IDENTITY_NOT_VERIFIED)
-identityVerificationQuery.isVerified(otherUserId);     // someone else, e.g. a tenant being enrolled
-identityVerificationQuery.verifiedIdentity(otherUserId); // legal names + date of birth, never the NIN
+verificationApi.isVerified(otherUserId);        // e.g. a tenant being enrolled
+verificationApi.verifiedIdentity(otherUserId);  // names and date of birth as on the card, never the NIN
+identityApi.findAccount(userId);                // the account: verified email, phone, identity, staff
 ```
 
-## Data model (V11)
+Both facades join the caller's transaction.
 
-`identity_verifications`: one row per submission. `nin_encrypted` (AES-GCM bound to the
-member's id), `nin_hash` (HMAC, hex), `nin_masked`, names and date of birth as on the card, the
-three file ids, `status`, `check_result` (`NOT_CHECKED` until a vendor is added),
-`duplicate_of_user_id`, claim, decision and revocation columns. Partial unique indexes: one
-VERIFIED row per NIN, one open and one VERIFIED row per member. `users.identity_verified_at` is
-new.
+## Data model
 
-## Configuration
+- `identity_verification` (`V015`): one row per submission. `nin_encrypted` and
+  `card_number_encrypted` (AES-GCM bound to the member's id, each in its own context), `nin_hash`
+  (HMAC blind index, hex), `nin_masked` and `card_number_masked`, names and date of birth as on the
+  card, the three file ids, `status`, `data_match` and `face_match` with the check's provider,
+  reference, detail, attempts and time, `duplicate_of_user_id`, claim, decision and revocation
+  columns. Partial unique indexes: one VERIFIED row per NIN, one open and one VERIFIED row per
+  member.
+- `user_account.identity_verified_at` (`V014`, identity's table).
+- Permissions `verification:review`, `verification:revoke`, `nin:read-full` (`V015`).
 
-`NIN_ENCRYPTION_KEY` (32 random bytes, Base64; `openssl rand -base64 32`) is required in
-production. Back it up: without it, stored NINs can't be read again and duplicates go
-undetected. Dev and test have fallback keys.
+## Audit actions
+
+`verification.submitted`, `verification.viewed`, `verification.approved`, `verification.rejected`,
+`verification.revoked`, `verification.nin_revealed` (reason recorded, never the numbers).
+
+## Code map
+
+| Where | What |
+|---|---|
+| `verification/VerificationApi`, `VerifiedIdentity` | what other modules use |
+| `identity/IdentityApi`, `MemberAccount` | identity's facade, used by verification |
+| `verification/application/SubmitIdentityVerification`, `ViewMyIdentityVerification` | the member side |
+| `verification/application/ViewVerificationQueue`, `ViewVerification`, `ClaimVerification`, `ClaimNextVerification` | the queue |
+| `verification/application/ApproveVerification`, `RejectVerification`, `RevokeVerification`, `RevealIdNumbers` | decisions and reveals |
+| `verification/application/NinProtector` | the only class that sees the numbers in clear |
+| `verification/application/IdentityChecker`, `RunIdentityChecks`, `config/VerificationJobs` | the automated check |
+| `verification/application/KycFileAccessPolicy` | the claim holder may open the photos |
+| `verification/application/VerificationMessages` | email and SMS (`notification.verification.*`) |
+
+## Differences from the old implementation
+
+- The card number is collected, sealed and revealed with the NIN (ADR 0004).
+- The automated check runs in a background job with separate data and face results (the old
+  `check_result` was set synchronously during submission).
+- The signed-in user's snapshot (`AuthenticatedUser`) carries no verification flags; verification
+  asks `IdentityApi`, and nothing needs refreshing after a decision.
+- Revealing and revoking also refuse your own submission.
+- Table `identity_verification` (singular), without `deleted_at`, `created_by`, `updated_by`;
+  settings renamed `VERIFICATION_*`; message text in `messages.properties`.
 
 ## Open items
 
 - The NIN format check is still provisional (`NationalIds`); officers check the card by eye.
-- Vendor or NIRA check (V1), selfie liveness, refugee ID and passport (V2): later.
+- A provider adapter (Streamline, Smile ID or NIRA) after the commercial and DPPA questions; it will
+  need a `FilesApi` method to read the selfie for a face match.
+- Refugee ID and passport; selfie liveness.
