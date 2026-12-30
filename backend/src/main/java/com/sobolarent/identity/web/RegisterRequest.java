@@ -6,6 +6,8 @@ import com.sobolarent.platform.validation.ValidUgandaPhone;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 
 record RegisterRequest(
@@ -25,10 +27,26 @@ record RegisterRequest(
         @Schema(example = "purple-tractor-eats-mangoes", description = "12+ characters, not a common password")
         @NotBlank
         @StrongPassword
-        String password) {
+        String password,
+
+        @Schema(
+                example = "1",
+                description = "The Terms of Service version shown to the person: `version` from "
+                        + "`GET /legal/terms-of-service/current`")
+        @NotNull
+        @Positive
+        Integer termsVersion,
+
+        @Schema(
+                example = "1",
+                description = "The Privacy Notice version shown to the person: `version` from "
+                        + "`GET /legal/privacy-notice/current`")
+        @NotNull
+        @Positive
+        Integer privacyVersion) {
 
     RegisterMember.Command toCommand() {
-        return new RegisterMember.Command(firstName, lastName, email, phone, password);
+        return new RegisterMember.Command(firstName, lastName, email, phone, password, termsVersion, privacyVersion);
     }
 
     @Override

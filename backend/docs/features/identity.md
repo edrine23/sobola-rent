@@ -12,6 +12,7 @@ modules read accounts, and record a verified national ID, through `IdentityApi` 
 | M5 A | one-time codes: email and phone verification, password reset, contact change (`V010`) | built |
 | M5 B | staff accounts and invitations, admin actions on accounts (`V011`) | built |
 | M7 | `IdentityApi` for other modules; `identityVerified` and the names from the card (`V014`) | built |
+| M8 | sign-up accepts the terms (`SignUpTerms`, implemented by legal); `IdentityApi.activeMembersAfter` | built |
 
 ## Endpoints
 
@@ -52,8 +53,12 @@ phone numbers never sit in URLs, and so in proxy logs. The invitation email link
 `STAFF_INVITATION_URL#token=...`; the web page reads the token from the fragment and posts it to
 `accept`.
 
-Sign-up body: `{"firstName","lastName","email","phone","password"}`. Both email and phone are
-required. Terms acceptance joins sign-up in M8.
+Sign-up body: `{"firstName","lastName","email","phone","password","termsVersion","privacyVersion"}`.
+Both email and phone are required. The two versions are the Terms of Service and Privacy Notice the
+person was shown (`GET /legal/{slug}/current`): signing up accepts them, in the same transaction,
+through identity's `SignUpTerms` port, which the legal module implements (ADR 0005). A stale
+version is 409 `LEGAL_VERSION_OUTDATED`; no published terms is 503 `LEGAL_TERMS_UNAVAILABLE`; either
+way no account is created. See [legal.md](legal.md).
 
 A session answer:
 ```json
@@ -243,6 +248,7 @@ Plus the common `VALIDATION_FAILED` (400, every bad field in `errors[]`), `UNAUT
 
 ```java
 identityApi.findAccount(userId);   // MemberAccount: names, email, phone, active, email/phone/identity verified, staff
+identityApi.activeMembersAfter(IdentityApi.FIRST, 200); // active members (never staff) in id order, for messages to everyone (M8)
 identityApi.recordVerifiedIdentity(userId, givenNames, surname, verifiedAt); // verification approved
 identityApi.clearVerifiedIdentity(userId);                                   // verification revoked
 ```

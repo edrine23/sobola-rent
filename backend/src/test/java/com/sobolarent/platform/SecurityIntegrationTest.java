@@ -2,6 +2,7 @@ package com.sobolarent.platform;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.sobolarent.legal.application.PendingAcceptances;
 import com.sobolarent.platform.security.AccessTokenIssuer;
 import com.sobolarent.platform.security.AuthenticatedUser;
 import com.sobolarent.platform.security.AuthenticatedUserLoader;
@@ -33,6 +34,7 @@ import org.springframework.security.oauth2.jwt.JwsHeader;
 import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.client.RestClient;
@@ -102,6 +104,15 @@ class SecurityIntegrationTest extends AbstractIntegrationTest {
 
     @LocalServerPort
     int port;
+
+    /**
+     * Stands in for the legal module (M8), as {@link #USERS} stands in for identity. These synthetic
+     * users never signed up, so they accepted no terms and the terms gate would stop them before the
+     * checks this test is about; a real member always accepts at sign-up. The mock answers "nothing
+     * pending". The gate itself is tested in {@code LegalIntegrationTest}.
+     */
+    @MockitoBean
+    PendingAcceptances pendingAcceptances;
 
     @Autowired
     AccessTokenIssuer tokens;

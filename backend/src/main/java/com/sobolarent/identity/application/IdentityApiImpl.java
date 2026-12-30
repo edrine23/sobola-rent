@@ -6,6 +6,8 @@ import com.sobolarent.identity.domain.User;
 import com.sobolarent.identity.domain.UserRepository;
 import com.sobolarent.identity.domain.UserStatus;
 import java.time.Instant;
+import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
@@ -30,6 +32,17 @@ class IdentityApiImpl implements IdentityApi {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public List<MemberAccount> activeMembersAfter(UUID cursor, int limit) {
+        if (limit < 1 || limit > 1000) {
+            throw new IllegalArgumentException("limit must be between 1 and 1000: " + limit);
+        }
+        return users.findActiveMembersAfter(Objects.requireNonNull(cursor, "cursor"), limit).stream()
+                .map(user -> account(user, false))
+                .toList();
+    }
+
+    @Override
     @Transactional
     public void recordVerifiedIdentity(UUID userId, String givenNames, String surname, Instant verifiedAt) {
         require(userId).recordVerifiedIdentity(givenNames, surname, verifiedAt);
@@ -46,6 +59,10 @@ class IdentityApiImpl implements IdentityApi {
     }
 
     private static MemberAccount account(User user) {
+        return account(user, user.isStaff());
+    }
+
+    private static MemberAccount account(User user, boolean staff) {
         return new MemberAccount(
                 user.getId(),
                 user.getSobolaId(),
@@ -57,6 +74,6 @@ class IdentityApiImpl implements IdentityApi {
                 user.isEmailVerified(),
                 user.isPhoneVerified(),
                 user.isIdentityVerified(),
-                user.isStaff());
+                staff);
     }
 }

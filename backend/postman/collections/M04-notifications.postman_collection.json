@@ -46,7 +46,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"firstName\": \"{{memberFirstName}}\",\n  \"lastName\": \"Akello\",\n  \"email\": \"{{memberEmail}}\",\n  \"phone\": \"{{memberPhone}}\",\n  \"password\": \"{{memberPassword}}\"\n}",
+              "raw": "{\n  \"firstName\": \"{{memberFirstName}}\",\n  \"lastName\": \"Akello\",\n  \"email\": \"{{memberEmail}}\",\n  \"phone\": \"{{memberPhone}}\",\n  \"password\": \"{{memberPassword}}\",\n  \"termsVersion\": {{termsVersion}},\n  \"privacyVersion\": {{privacyVersion}}\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -60,6 +60,12 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
+                  "// Sign-up accepts the terms the person was shown (M8): read the versions in force (public).",
+                  "[['terms-of-service', 'termsVersion'], ['privacy-notice', 'privacyVersion']].forEach(([slug, key]) => {",
+                  "    pm.sendRequest(pm.variables.replaceIn('{{baseUrl}}') + '/legal/' + slug + '/current', (err, res) => {",
+                  "        if (!err && res.code === 200) pm.environment.set(key, String(res.json().version));",
+                  "    });",
+                  "});",
                   "const n = Math.floor(Math.random() * 1e8).toString().padStart(8, '0');",
                   "pm.environment.set('memberFirstName', 'Jane');",
                   "pm.environment.set('memberEmail', 'jane.' + n + '@example.com');",

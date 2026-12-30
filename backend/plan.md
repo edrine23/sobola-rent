@@ -52,8 +52,8 @@ apart. The system runs as one container behind Caddy on EC2 `af-south-1`.
 
 ```
 platform ◄── every module
-notifications ◄── identity, verification, tenancy, subscriptions, … (they call NotificationsApi; ADR 0002)
-identity ◄── verification, legal, payments, subscriptions, landlords, …
+notifications ◄── identity, verification, legal, tenancy, subscriptions, … (they call NotificationsApi; ADR 0002)
+identity ◄── verification, legal (implements identity's SignUpTerms; ADR 0005), payments, subscriptions, landlords, …
 files ◄── identity (profile photo), verification, landlords, listings, maintenance (files → platform only; ADR 0003)
 payments ◄── subscriptions, rent
 subscriptions ◄── landlords, properties, listings
@@ -75,7 +75,7 @@ Status: ⬜ not started · 🟨 in progress · ✅ done
 | M5 | Identity B: verification, recovery, staff | identity | ✅ | `M05-identity-staff` |
 | M6 | Files | files | ✅ | `M06-files` |
 | M7 | Identity verification (NIN / KYC) | verification | ✅ | `M07-verification` |
-| M8 | Legal | legal | ⬜ | `M08-legal` |
+| M8 | Legal | legal | ✅ | `M08-legal` |
 | M9 | Payments core | payments | ⬜ | `M09-payments` |
 | M10 | Subscriptions | subscriptions | ⬜ | `M10-subscriptions` |
 | M11 | Staff 2FA and production deploy | identity, ops | ⬜ | `M11-staff-2fa` |
@@ -283,7 +283,7 @@ Part B (staff and admin actions on users):
 - [x] Postman `M07-verification`
 - **Postman `M07-verification`:** member submits (using M6 file ids), officer queue, claim, approve or reject, NIN reveal (audited)
 
-### M8: Legal ⬜
+### M8: Legal ✅
 **OLD:** `feature/legal/**`, `V12__legal_consent.sql`, `docs/features/legal.md`
 - Endpoints:
   - `GET /legal/{slug}/current`
@@ -298,8 +298,12 @@ Part B (staff and admin actions on users):
   - Published versions cannot be changed (DB trigger). Acceptances and consents are append-only.
   - A material change needs 14 days' notice; after it takes effect members get 403 `TERMS_ACCEPTANCE_REQUIRED`.
   - Marketing consent is off by default.
-- [ ] **Hook into sign-up:** `POST /auth/register` now requires the shown versions (an identity listener or a `LegalApi` call)
-- **Postman `M08-legal`:** public docs, admin draft and publish, member acceptance, consents, the gate case
+- [x] **Hook into sign-up:** `POST /auth/register` now requires `termsVersion` and `privacyVersion`; identity calls its own `SignUpTerms` port, which legal implements (ADR 0005)
+- [x] Endpoints and rules above in module `legal` (depends on identity, notifications); `LegalApi` for later modules; `IdentityApi.activeMembersAfter` for the notice job; the terms gate (staff never gated, 30 s cache)
+- [x] Migration `V016__legal_documents_and_consents` (`legal_document` with the immutability trigger, append-only `legal_acceptance` and `consent_record`, `legal:manage` for SUPER_ADMIN and PLATFORM_ADMIN); four document types, `SUBSCRIPTION_TERMS` included
+- [x] Tests: legal integration (reading, sign-up, 503 without terms, evidence immutability, drafting, minor and material changes, the gate, early acceptance, consents, `LegalApi`), domain unit test; identity tests and every Postman sign-up send the versions
+- [x] Postman `M08-legal`
+- **Postman `M08-legal`:** public docs, admin draft and publish, member acceptance, consents (the gate case needs the 14-day notice to pass, so it is in the integration tests instead)
 
 ### M9: Payments core ⬜
 **OLD:** `feature/payments/**`, `V13__payments_core.sql`, `docs/features/payments.md`
@@ -461,3 +465,4 @@ Part B (staff and admin actions on users):
 | 2026-12-29 | M5 done with part B (`V011__identity_staff`). Permissions as approved: SUPER_ADMIN and PLATFORM_ADMIN get all eight (`staff:create`, `staff:manage-roles`, `staff:deactivate`, `user:read`, `user:suspend`, `user:reactivate`, `user:force-logout`, `user:release-phone`); SUPPORT_ADMIN `user:read`, suspend, force-logout and release-phone; FINANCE_ADMIN, VERIFICATION_OFFICER and CASE_OFFICER `user:read`. Differences from the old code: viewing and looking up an account apply the staff hierarchy too (the old code let any `user:read` holder see anyone); suspend, deactivate, release-phone and force-logout also move the token cut-off, so live access tokens stop at once; actor levels are read from the database on every action. The staff list stays visible to every `user:read` holder. Accepting an invitation is limited to 30 an hour per address (new). Audit `user.sessions_revoked` is now `user.sessions_ended`. |
 | 2026-12-29 | M6 done (`V012__files_storage`, `V013__identity_profile_photo`). Approved: AWS SDK v2 S3 (Apache 4 client) and TwelveMonkeys JPEG/WebP; `files` depends on `platform` only and `identity` on `files` (ADR 0003, removing the cycle in the diagram); `file:read-sensitive` for SUPER_ADMIN and VERIFICATION_OFFICER. `apache5-client` is excluded from the S3 dependency so Spring's `RestClient` keeps its client (no hidden retries on SMS calls). Differences from the old code: table `stored_file` (was `files`) with `sealed` (was `encrypted`); settings renamed `FILES_*`; the jobs use JPA, not plain SQL, on the same table; an empty upload is 400 (was 422). |
 | 2026-12-30 | M7 done in one PR (`V014__identity_verified_identity`, `V015__verification_identity_checks`). Approved: `verification` depends on identity, files and notifications; new public `IdentityApi` (find an account, record or clear a verified identity) and `VerificationApi` (`isVerified`, `verifiedIdentity`); permissions `verification:review` (SUPER_ADMIN, PLATFORM_ADMIN, VERIFICATION_OFFICER), `verification:revoke` (SUPER_ADMIN, PLATFORM_ADMIN), `nin:read-full` (SUPER_ADMIN, VERIFICATION_OFFICER); the NIN rule stays provisional. After reviewing Laboremus Streamline: a person always decides, the 9-digit card number is collected now (sealed, revealed with the NIN), and an automated NIRA check can be added as an `IdentityChecker` adapter run by a background job, with data and face results stored apart; M7 ships only `ManualReviewOnly` (ADR 0004). Differences from the old code: table `identity_verification` (singular) without `deleted_at`; data and face match columns replace `check_result`; settings renamed `VERIFICATION_*` (`KYC_*_DOCUMENT_RETENTION_DAYS` became `VERIFICATION_*_FILES_RETENTION_DAYS`) plus `VERIFICATION_CHECK_MAX_ATTEMPTS`; `AuthenticatedUser` carries no verification flags (verification asks `IdentityApi`, so no cache refresh); `EMAIL_NOT_VERIFIED` and `PHONE_NOT_VERIFIED` are verification error codes; revealing and revoking also refuse your own submission; the reveal returns the card number too and is `no-store`; message text lives in `messages.properties`. |
+| 2026-12-30 | M8 done in one PR (`V016__legal_documents_and_consents`). Approved: identity defines `SignUpTerms` and legal implements it, so sign-up records the accepted versions in its transaction without a cycle (ADR 0005); `legal` depends on identity and notifications; `IdentityApi.activeMembersAfter` for the notice job; `LegalApi` (record, hasAccepted, requireAccepted, mayEmail, maySms); the terms gate (403 `TERMS_ACCEPTANCE_REQUIRED`, staff never gated); `legal:manage` for SUPER_ADMIN and PLATFORM_ADMIN; four document types. Breaking: `POST /auth/register` requires `termsVersion` and `privacyVersion` (every Postman sign-up updated). Differences from the old code: singular tables without `deleted_at`; the append-only tables also get the `reject_modification()` trigger; `SUBSCRIPTION_TERMS` in the type check from the start; saving and discarding a draft are audited; the gate's exemptions follow the new password gate (the session list is not exempt); the notice email text lives in `messages.properties`. |

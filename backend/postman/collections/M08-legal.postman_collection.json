@@ -1,0 +1,1653 @@
+{
+  "info": {
+    "_postman_id": "9c2d4e6f-0a1b-4c3d-8e5f-6a7b8c9d0e08",
+    "name": "M08 Legal",
+    "description": "Milestone M8: versioned legal documents, acceptance at sign-up, member acceptances and marketing consents, staff drafting and publishing. Run the whole collection top to bottom: 'Register member' creates a new member each run (accepting the terms in force), so no member login is needed. For the admin folders set staffLogin/staffPassword to a SUPER_ADMIN or PLATFORM_ADMIN whose password is already changed; without them those requests are skipped. The admin folder publishes a MINOR new version of the Subscription Terms each run (published versions can never be deleted), so it never asks members to accept anything again. The gate (403 TERMS_ACCEPTANCE_REQUIRED after a material change takes effect) needs the 14-day notice period to pass, so it is covered by the integration tests, not here. Import with sobola-rent.local.postman_environment.json and select that environment.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{accessToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-080000000001",
+          "name": "Register member",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "register"
+              ]
+            },
+            "description": "Signs up a NEW member each run (random email and phone), accepting the Terms of Service and Privacy Notice versions in force, and saves the token.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"{{memberFirstName}}\",\n  \"lastName\": \"Nakato\",\n  \"email\": \"{{memberEmail}}\",\n  \"phone\": \"{{memberPhone}}\",\n  \"password\": \"{{memberPassword}}\",\n  \"termsVersion\": {{termsVersion}},\n  \"privacyVersion\": {{privacyVersion}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Sign-up accepts the terms the person was shown: read the versions in force (public).",
+                  "[['terms-of-service', 'termsVersion'], ['privacy-notice', 'privacyVersion']].forEach(([slug, key]) => {",
+                  "    pm.sendRequest(pm.variables.replaceIn('{{baseUrl}}') + '/legal/' + slug + '/current', (err, res) => {",
+                  "        if (!err && res.code === 200) pm.environment.set(key, String(res.json().version));",
+                  "    });",
+                  "});",
+                  "const n = Math.floor(Math.random() * 1e8).toString().padStart(8, '0');",
+                  "pm.environment.set('memberFirstName', 'Sarah');",
+                  "pm.environment.set('memberEmail', 'sarah.' + n + '@example.com');",
+                  "pm.environment.set('memberPhone', '07' + n);",
+                  "if (!pm.environment.get('memberPassword')) pm.environment.set('memberPassword', 'purple-tractor-eats-mangoes');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.environment.set('accessToken', body.accessToken);",
+                  "pm.environment.set('refreshToken', body.refreshToken);",
+                  "pm.environment.set('userId', body.user.id);",
+                  "pm.test('is a MEMBER', () => pm.expect(body.user.roles).to.eql(['MEMBER']));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-080000000002",
+          "name": "Login staff (super or platform admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Signs in with staffLogin/staffPassword (a SUPER_ADMIN or PLATFORM_ADMIN whose password is already changed: both hold legal:manage and user:read) and saves staffAccessToken. Without them every admin request is skipped.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"{{staffLogin}}\",\n  \"password\": \"{{staffPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.environment.set('staffAccessToken', '');",
+                  "if (!pm.environment.get('staffLogin') || !pm.environment.get('staffPassword')) { console.log('staffLogin/staffPassword not set: admin requests skipped'); pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.environment.set('staffAccessToken', pm.response.json().accessToken);",
+                  "pm.test('is a super or platform admin', () => pm.expect(pm.response.json().user.roles.some(r => r === 'SUPER_ADMIN' || r === 'PLATFORM_ADMIN')).to.eql(true));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Public: documents",
+      "item": [
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-080000000003",
+          "name": "Terms of Service in force",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/legal/terms-of-service/current",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "legal",
+                "terms-of-service",
+                "current"
+              ]
+            },
+            "description": "Show `title` and `body` (Markdown) before sign-up and send `version` with it. Public, cached 5 minutes. `upcoming` is the next version when one is announced.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json();",
+                  "pm.environment.set('termsVersion', String(d.version));",
+                  "pm.test('the terms', () => pm.expect(d.type).to.eql('TERMS_OF_SERVICE'));",
+                  "pm.test('a hash of the exact text', () => pm.expect(d.contentSha256).to.match(/^[0-9a-f]{64}$/));",
+                  "pm.test('cached publicly', () => pm.expect(pm.response.headers.get('Cache-Control')).to.include('public'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-080000000004",
+          "name": "Privacy Notice in force",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/legal/privacy-notice/current",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "legal",
+                "privacy-notice",
+                "current"
+              ]
+            },
+            "description": "The other document every member accepts at sign-up.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.environment.set('privacyVersion', String(pm.response.json().version));",
+                  "pm.test('the privacy notice', () => pm.expect(pm.response.json().type).to.eql('PRIVACY_NOTICE'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-080000000005",
+          "name": "Terms history",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/legal/terms-of-service/versions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "legal",
+                "terms-of-service",
+                "versions"
+              ]
+            },
+            "description": "Every published version, newest first, without the text.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('the version in force is listed', () => pm.expect(pm.response.json().map(v => v.version)).to.include(Number(pm.environment.get('termsVersion'))));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-080000000006",
+          "name": "One version of the terms",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/legal/terms-of-service/versions/{{termsVersion}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "legal",
+                "terms-of-service",
+                "versions",
+                "{{termsVersion}}"
+              ]
+            },
+            "description": "A published version never changes, so it is cached for a day.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('that version', () => pm.expect(pm.response.json().version).to.eql(Number(pm.environment.get('termsVersion'))));",
+                  "pm.test('cached a day', () => pm.expect(pm.response.headers.get('Cache-Control')).to.include('max-age=86400'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-080000000007",
+          "name": "Unknown document (404)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/legal/house-rules/current",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "legal",
+                "house-rules",
+                "current"
+              ]
+            },
+            "description": "Only the four slugs exist.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404 Not Found', () => pm.response.to.have.status(404));",
+                  "pm.test('code LEGAL_DOCUMENT_NOT_FOUND', () => pm.expect(pm.response.json().code).to.eql('LEGAL_DOCUMENT_NOT_FOUND'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-080000000008",
+          "name": "Unknown version (404)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/legal/terms-of-service/versions/999",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "legal",
+                "terms-of-service",
+                "versions",
+                "999"
+              ]
+            },
+            "description": "No such version.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404 Not Found', () => pm.response.to.have.status(404));",
+                  "pm.test('code LEGAL_DOCUMENT_NOT_FOUND', () => pm.expect(pm.response.json().code).to.eql('LEGAL_DOCUMENT_NOT_FOUND'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Sign-up and the terms",
+      "item": [
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-080000000009",
+          "name": "Register (409 stale terms version)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "register"
+              ]
+            },
+            "description": "A version that is not the one in force: reload the terms, show them, send again. No account is created.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"{{memberFirstName}}\",\n  \"lastName\": \"Nakato\",\n  \"email\": \"{{legalOtherEmail}}\",\n  \"phone\": \"{{legalOtherPhone}}\",\n  \"password\": \"{{memberPassword}}\",\n  \"termsVersion\": 999,\n  \"privacyVersion\": {{privacyVersion}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Sign-up accepts the terms the person was shown: read the versions in force (public).",
+                  "[['terms-of-service', 'termsVersion'], ['privacy-notice', 'privacyVersion']].forEach(([slug, key]) => {",
+                  "    pm.sendRequest(pm.variables.replaceIn('{{baseUrl}}') + '/legal/' + slug + '/current', (err, res) => {",
+                  "        if (!err && res.code === 200) pm.environment.set(key, String(res.json().version));",
+                  "    });",
+                  "});",
+                  "const n = Math.floor(Math.random() * 1e8).toString().padStart(8, '0');",
+                  "pm.environment.set('legalOtherEmail', 'okello.' + n + '@example.com');",
+                  "pm.environment.set('legalOtherPhone', '07' + n);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('409 Conflict', () => pm.response.to.have.status(409));",
+                  "pm.test('code LEGAL_VERSION_OUTDATED', () => pm.expect(pm.response.json().code).to.eql('LEGAL_VERSION_OUTDATED'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-080000000010",
+          "name": "Register (400 without the versions)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "register"
+              ]
+            },
+            "description": "termsVersion and privacyVersion are required.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"{{memberFirstName}}\",\n  \"lastName\": \"Nakato\",\n  \"email\": \"{{legalOtherEmail}}\",\n  \"phone\": \"{{legalOtherPhone}}\",\n  \"password\": \"{{memberPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+                  "pm.test('code VALIDATION_FAILED', () => pm.expect(pm.response.json().code).to.eql('VALIDATION_FAILED'));",
+                  "pm.test('names the missing fields', () => pm.expect(pm.response.json().errors.map(e => e.field)).to.include.members(['termsVersion', 'privacyVersion']));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Me: legal and consents",
+      "item": [
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-080000000011",
+          "name": "My legal position",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/me/legal",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "legal"
+              ]
+            },
+            "description": "Each document: the version I accepted, the one in force, `required` and `upcoming`; my consents; every acceptance I gave. Open this on a 403 TERMS_ACCEPTANCE_REQUIRED."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const legal = pm.response.json();",
+                  "const terms = legal.documents.find(d => d.type === 'TERMS_OF_SERVICE');",
+                  "pm.test('sign-up accepted the terms in force', () => pm.expect(terms.acceptedVersion).to.eql(terms.currentVersion));",
+                  "pm.test('nothing pending', () => pm.expect(legal.documents.every(d => !d.required)).to.eql(true));",
+                  "pm.test('two acceptances from sign-up', () => pm.expect(legal.acceptanceHistory.filter(a => a.source === 'SIGNUP').length).to.eql(2));",
+                  "const landlord = legal.documents.find(d => d.type === 'LANDLORD_AGREEMENT');",
+                  "pm.environment.set('landlordVersion', String(landlord.currentVersion));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-080000000012",
+          "name": "My legal position (401 without token)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/me/legal",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "legal"
+              ]
+            },
+            "description": "Needs a sign-in.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 Unauthorized', () => pm.response.to.have.status(401));",
+                  "pm.test('code UNAUTHENTICATED', () => pm.expect(pm.response.json().code).to.eql('UNAUTHENTICATED'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-080000000013",
+          "name": "Accept the landlord agreement",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/me/legal/acceptances",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "legal",
+                "acceptances"
+              ]
+            },
+            "description": "Accepting a version in force (or an announced one). Safe to repeat. Other modules record it as part of an action, such as the landlord application (M12).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"LANDLORD_AGREEMENT\",\n  \"version\": {{landlordVersion}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const landlord = pm.response.json().documents.find(d => d.type === 'LANDLORD_AGREEMENT');",
+                  "pm.test('accepted', () => pm.expect(landlord.acceptedVersion).to.eql(Number(pm.environment.get('landlordVersion'))));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-080000000014",
+          "name": "Accept (409 unknown version)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/me/legal/acceptances",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "legal",
+                "acceptances"
+              ]
+            },
+            "description": "No such version: reload and show the current one.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"TERMS_OF_SERVICE\",\n  \"version\": 999\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('409 Conflict', () => pm.response.to.have.status(409));",
+                  "pm.test('code LEGAL_VERSION_OUTDATED', () => pm.expect(pm.response.json().code).to.eql('LEGAL_VERSION_OUTDATED'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-080000000015",
+          "name": "Accept (400 version below 1)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/me/legal/acceptances",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "legal",
+                "acceptances"
+              ]
+            },
+            "description": "Validation.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"TERMS_OF_SERVICE\",\n  \"version\": 0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 Bad Request', () => pm.response.to.have.status(400));",
+                  "pm.test('code VALIDATION_FAILED', () => pm.expect(pm.response.json().code).to.eql('VALIDATION_FAILED'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-080000000016",
+          "name": "My consents (both off)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/me/consents",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "consents"
+              ]
+            },
+            "description": "Marketing is off until the member turns it on."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('email off', () => pm.expect(pm.response.json().marketingEmail).to.eql(false));",
+                  "pm.test('SMS off', () => pm.expect(pm.response.json().marketingSms).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-080000000017",
+          "name": "Turn marketing email on",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/me/consents",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "consents"
+              ]
+            },
+            "description": "Send only what changes; each change is kept as a record.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"marketingEmail\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('email on', () => pm.expect(pm.response.json().marketingEmail).to.eql(true));",
+                  "pm.test('SMS unchanged', () => pm.expect(pm.response.json().marketingSms).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-080000000018",
+          "name": "Turn marketing email off",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/me/consents",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "consents"
+              ]
+            },
+            "description": "As easy as turning it on.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"marketingEmail\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('email off', () => pm.expect(pm.response.json().marketingEmail).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-080000000019",
+          "name": "My consents (401 without token)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/me/consents",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "me",
+                "consents"
+              ]
+            },
+            "description": "Needs a sign-in.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 Unauthorized', () => pm.response.to.have.status(401));",
+                  "pm.test('code UNAUTHENTICATED', () => pm.expect(pm.response.json().code).to.eql('UNAUTHENTICATED'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Admin: draft and publish",
+      "item": [
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-080000000020",
+          "name": "Save a draft (403 member)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/legal/subscription-terms/draft",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "legal",
+                "subscription-terms",
+                "draft"
+              ]
+            },
+            "description": "A member has no legal:manage.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Subscription Terms\",\n  \"body\": \"Text\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('403 Forbidden', () => pm.response.to.have.status(403));",
+                  "pm.test('code FORBIDDEN', () => pm.expect(pm.response.json().code).to.eql('FORBIDDEN'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-080000000021",
+          "name": "Save a draft of the Subscription Terms",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/legal/subscription-terms/draft",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "legal",
+                "subscription-terms",
+                "draft"
+              ]
+            },
+            "description": "Creates the draft or replaces its whole text; audited. This collection only publishes MINOR changes to the Subscription Terms, so it never asks members to accept anything again or emails them.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"{{legalDraftTitle}}\",\n  \"body\": \"## 1. Fees\\nSubscription fees are paid in UGX and are non-refundable once the period starts.\",\n  \"summaryOfChanges\": \"Wording clarified; nothing changes for subscribers.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{staffAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('staffAccessToken')) { console.log('No staff sign-in: skipped'); pm.execution.skipRequest(); }",
+                  "pm.environment.set('legalDraftTitle', 'Subscription Terms (' + new Date().toISOString().slice(0, 16) + ')');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('the draft', () => pm.expect(pm.response.json().title).to.eql(pm.environment.get('legalDraftTitle')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-080000000022",
+          "name": "View the draft",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/legal/subscription-terms/draft",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "legal",
+                "subscription-terms",
+                "draft"
+              ]
+            },
+            "description": "The one draft of the document.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{staffAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('staffAccessToken')) { console.log('No staff sign-in: skipped'); pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('as saved', () => pm.expect(pm.response.json().title).to.eql(pm.environment.get('legalDraftTitle')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-080000000023",
+          "name": "Publish (422 material change too soon)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/legal/subscription-terms/draft/publish",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "legal",
+                "subscription-terms",
+                "draft",
+                "publish"
+              ]
+            },
+            "description": "A material change takes effect no sooner than LEGAL_MATERIAL_NOTICE_DAYS (14) ahead, so every member can be told first.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"material\": true,\n  \"effectiveAt\": \"{{legalSoon}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{staffAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('staffAccessToken')) { console.log('No staff sign-in: skipped'); pm.execution.skipRequest(); }",
+                  "pm.environment.set('legalSoon', new Date(Date.now() + 2 * 86400000).toISOString());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('422 Unprocessable', () => pm.response.to.have.status(422));",
+                  "pm.test('code LEGAL_EFFECTIVE_DATE_TOO_SOON', () => pm.expect(pm.response.json().code).to.eql('LEGAL_EFFECTIVE_DATE_TOO_SOON'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-080000000024",
+          "name": "Publish (422 date in the past)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/legal/subscription-terms/draft/publish",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "legal",
+                "subscription-terms",
+                "draft",
+                "publish"
+              ]
+            },
+            "description": "A new version cannot take effect in the past.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"material\": false,\n  \"effectiveAt\": \"2020-01-01T00:00:00Z\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{staffAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('staffAccessToken')) { console.log('No staff sign-in: skipped'); pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('422 Unprocessable', () => pm.response.to.have.status(422));",
+                  "pm.test('code LEGAL_EFFECTIVE_DATE_IN_PAST', () => pm.expect(pm.response.json().code).to.eql('LEGAL_EFFECTIVE_DATE_IN_PAST'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-080000000025",
+          "name": "Publish a minor change",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/legal/subscription-terms/draft/publish",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "legal",
+                "subscription-terms",
+                "draft",
+                "publish"
+              ]
+            },
+            "description": "The draft becomes the next version, in force at once (minor). It never changes again. Audited with the text's hash.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"material\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{staffAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('staffAccessToken')) { console.log('No staff sign-in: skipped'); pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "const d = pm.response.json();",
+                  "pm.environment.set('legalNextVersion', String(d.version));",
+                  "pm.test('minor', () => pm.expect(d.material).to.eql(false));",
+                  "pm.test('a hash of the exact text', () => pm.expect(d.contentSha256).to.match(/^[0-9a-f]{64}$/));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-080000000026",
+          "name": "The new version is in force",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/legal/subscription-terms/current",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "legal",
+                "subscription-terms",
+                "current"
+              ]
+            },
+            "description": "Public.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('staffAccessToken')) { console.log('No staff sign-in: skipped'); pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "pm.test('the published version', () => pm.expect(pm.response.json().version).to.eql(Number(pm.environment.get('legalNextVersion'))));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-080000000027",
+          "name": "View the draft (404 after publishing)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/legal/subscription-terms/draft",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "legal",
+                "subscription-terms",
+                "draft"
+              ]
+            },
+            "description": "Publishing used the draft up.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{staffAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('staffAccessToken')) { console.log('No staff sign-in: skipped'); pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404 Not Found', () => pm.response.to.have.status(404));",
+                  "pm.test('code LEGAL_DRAFT_NOT_FOUND', () => pm.expect(pm.response.json().code).to.eql('LEGAL_DRAFT_NOT_FOUND'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-080000000028",
+          "name": "Save another draft",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/legal/subscription-terms/draft",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "legal",
+                "subscription-terms",
+                "draft"
+              ]
+            },
+            "description": "To show discarding.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Subscription Terms (scrap)\",\n  \"body\": \"Not needed after all.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{staffAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('staffAccessToken')) { console.log('No staff sign-in: skipped'); pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-080000000029",
+          "name": "Discard the draft",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/legal/subscription-terms/draft",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "legal",
+                "subscription-terms",
+                "draft"
+              ]
+            },
+            "description": "Gone; audited.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{staffAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('staffAccessToken')) { console.log('No staff sign-in: skipped'); pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('204 No Content', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-080000000030",
+          "name": "Discard (404 no draft)",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/legal/subscription-terms/draft",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "legal",
+                "subscription-terms",
+                "draft"
+              ]
+            },
+            "description": "Nothing left to discard.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{staffAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('staffAccessToken')) { console.log('No staff sign-in: skipped'); pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404 Not Found', () => pm.response.to.have.status(404));",
+                  "pm.test('code LEGAL_DRAFT_NOT_FOUND', () => pm.expect(pm.response.json().code).to.eql('LEGAL_DRAFT_NOT_FOUND'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Admin: a person's records",
+      "item": [
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-080000000031",
+          "name": "The member's records (403 member)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/users/{{userId}}/legal",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "users",
+                "{{userId}}",
+                "legal"
+              ]
+            },
+            "description": "Needs user:read."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('403 Forbidden', () => pm.response.to.have.status(403));",
+                  "pm.test('code FORBIDDEN', () => pm.expect(pm.response.json().code).to.eql('FORBIDDEN'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-080000000032",
+          "name": "The member's records",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/users/{{userId}}/legal",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "users",
+                "{{userId}}",
+                "legal"
+              ]
+            },
+            "description": "Every acceptance (hash, source, address, platform) and consent decision, newest first. Audited.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{staffAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('staffAccessToken')) { console.log('No staff sign-in: skipped'); pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test('sign-up and the landlord agreement', () => pm.expect(r.acceptances.length).to.eql(3));",
+                  "pm.test('two consent decisions', () => pm.expect(r.consents.length).to.eql(2));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "7b1e0c3a-3d2f-4a6b-9c8d-080000000033",
+          "name": "Records (404 unknown account)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/users/0193f0a2-7c1e-7d3a-9b2c-000000000000/legal",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "users",
+                "0193f0a2-7c1e-7d3a-9b2c-000000000000",
+                "legal"
+              ]
+            },
+            "description": "No such account.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{staffAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('staffAccessToken')) { console.log('No staff sign-in: skipped'); pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404 Not Found', () => pm.response.to.have.status(404));",
+                  "pm.test('code USER_NOT_FOUND', () => pm.expect(pm.response.json().code).to.eql('USER_NOT_FOUND'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
