@@ -138,9 +138,8 @@ class SessionsIntegrationTest extends AbstractIntegrationTest {
         ResponseEntity<JsonNode> refreshed = client.post(
                 "/api/v1/auth/refresh", staleAccessToken, "{\"refreshToken\":\"%s\"}".formatted(refreshToken));
         Person person = Person.random();
-        ResponseEntity<JsonNode> signUp = client.post("/api/v1/auth/register", staleAccessToken, """
-                {"firstName":"%s","lastName":"%s","email":"%s","phone":"%s","password":"%s"}""".formatted(
-                        person.firstName(), person.lastName(), person.email(), person.phone(), PASSWORD));
+        ResponseEntity<JsonNode> signUp =
+                client.post("/api/v1/auth/register", staleAccessToken, client.registration(person, PASSWORD));
 
         assertThat(status(refreshed)).isEqualTo(200);
         assertThat(status(signUp)).isEqualTo(201);

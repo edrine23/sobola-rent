@@ -137,6 +137,10 @@ app:
     # openssl rand -base64 32 (dev has a fallback). Losing it makes stored NINs unreadable and breaks
     # duplicate detection: back it up like the database.
     nin-encryption-key: ${NIN_ENCRYPTION_KEY:}
+  legal:
+    # Publish placeholder documents when none exist (dev and test only). Production keeps it off:
+    # sign-up stays closed (503 LEGAL_TERMS_UNAVAILABLE) until staff publish counsel's text.
+    seed-placeholders: false
   storage:
     store: ${STORAGE_STORE:LOCAL}            # LOCAL (dev and tests only) or S3
     local:

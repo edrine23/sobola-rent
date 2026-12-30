@@ -60,10 +60,36 @@ public final class IdentityTestClient {
         }
     }
 
+    /** Signs up with the Terms of Service and Privacy Notice versions in force, as an app would. */
     public ResponseEntity<JsonNode> register(Person person, String password) {
-        return post("/api/v1/auth/register", null, """
-                {"firstName":"%s","lastName":"%s","email":"%s","phone":"%s","password":"%s"}""".formatted(
-                        person.firstName(), person.lastName(), person.email(), person.phone(), password));
+        return post("/api/v1/auth/register", null, registration(person, password));
+    }
+
+    /** The sign-up body, accepting the versions in force. */
+    public String registration(Person person, String password) {
+        return registration(person, password, currentVersion("terms-of-service"), currentVersion("privacy-notice"));
+    }
+
+    public static String registration(Person person, String password, int termsVersion, int privacyVersion) {
+        return """
+                {"firstName":"%s","lastName":"%s","email":"%s","phone":"%s","password":"%s",\
+                "termsVersion":%d,"privacyVersion":%d}""".formatted(
+                        person.firstName(),
+                        person.lastName(),
+                        person.email(),
+                        person.phone(),
+                        password,
+                        termsVersion,
+                        privacyVersion);
+    }
+
+    /** The version in force of a legal document (public), such as {@code terms-of-service}. */
+    public int currentVersion(String slug) {
+        ResponseEntity<JsonNode> current = get("/api/v1/legal/" + slug + "/current", null);
+        if (current.getStatusCode().value() != 200) {
+            throw new IllegalStateException("No " + slug + " in force: " + current.getBody());
+        }
+        return current.getBody().path("version").asInt();
     }
 
     /** Signs a new person up and returns the session. */

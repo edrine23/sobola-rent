@@ -40,6 +40,10 @@ app:
     nin-encryption-key: dGVzdC1vbmx5LW5pbi1lbmNyeXB0aW9uLWtleS0zMmI=
     jobs:
       check-cron: "-"
+  legal:
+    seed-placeholders: true
+    jobs:
+      notice-cron: "-"
   storage:
     store: LOCAL
     local:

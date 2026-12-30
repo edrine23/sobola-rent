@@ -30,6 +30,9 @@ app:
   verification:
     # Dev-only fallback key, used when NIN_ENCRYPTION_KEY is not set. Never use it elsewhere.
     nin-encryption-key: ${NIN_ENCRYPTION_KEY:ZGV2LW9ubHktbmluLWVuY3J5cHRpb24ta2V5LTMyYnk=}
+  legal:
+    # Placeholder terms so sign-up works locally. Never in production.
+    seed-placeholders: true
   notifications:
     # Dev-only fallback key, used when NOTIFICATION_ENCRYPTION_KEY is not set. Never use it elsewhere.
     encryption-key: ${NOTIFICATION_ENCRYPTION_KEY:ZGV2LW9ubHktbm90aWZpY2F0aW9uLWtleS0zMmJ5dGU=}

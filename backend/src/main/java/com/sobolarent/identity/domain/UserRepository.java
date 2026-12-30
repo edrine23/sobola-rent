@@ -1,5 +1,6 @@
 package com.sobolarent.identity.domain;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
@@ -52,4 +53,15 @@ public interface UserRepository extends JpaRepository<User, UUID> {
             value = "select u from User u where exists (select 1 from u.roles r where r.staff = true)",
             countQuery = "select count(u) from User u where exists (select 1 from u.roles r where r.staff = true)")
     Page<User> findStaff(Pageable pageable);
+
+    /** Active accounts holding no staff role, in id order (UUIDv7: oldest first), after {@code cursor}. */
+    @Query(value = """
+                    SELECT u.* FROM user_account u
+                     WHERE u.status = 'ACTIVE' AND u.id > :cursor
+                       AND NOT EXISTS (SELECT 1 FROM user_role ur JOIN role r ON r.code = ur.role_code
+                                        WHERE ur.user_id = u.id AND r.staff)
+                     ORDER BY u.id
+                     LIMIT :limit
+                    """, nativeQuery = true)
+    List<User> findActiveMembersAfter(@Param("cursor") UUID cursor, @Param("limit") int limit);
 }

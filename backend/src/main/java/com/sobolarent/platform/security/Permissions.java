@@ -46,6 +46,9 @@ public final class Permissions {
     public static final String VERIFICATION_REVOKE = "verification:revoke";
     public static final String NIN_READ_FULL = "nin:read-full";
 
+    // ----- legal: terms, privacy notice and agreements (M8) -----
+    public static final String LEGAL_MANAGE = "legal:manage";
+
     static final Pattern FORMAT = Pattern.compile("[a-z]+(-[a-z]+)*:[a-z]+(-[a-z]+)*");
     private static final Set<String> ALL = collect();
 

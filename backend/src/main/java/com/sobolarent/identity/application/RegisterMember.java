@@ -1,5 +1,6 @@
 package com.sobolarent.identity.application;
 
+import com.sobolarent.identity.SignUpTerms;
 import com.sobolarent.identity.config.IdentityProperties;
 import com.sobolarent.identity.domain.Credential;
 import com.sobolarent.identity.domain.CredentialRepository;
@@ -26,7 +27,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * Sign-up. Creates an active MEMBER with a new Sobola ID and signs them straight in, so an app needs
  * one round trip, not two. Signing up never makes anyone a tenant or a landlord. The first codes to
- * verify the email and the phone are sent with it.
+ * verify the email and the phone are sent with it, and the Terms of Service and Privacy Notice
+ * versions the person was shown are recorded as accepted ({@link SignUpTerms}).
  *
  * <p>The password is hashed BEFORE the transaction opens: bcrypt is slow on purpose and must not
  * hold a database connection while it works.
@@ -36,8 +38,20 @@ public class RegisterMember {
 
     public static final String AUDIT_ACTION = "user.registered";
 
-    /** The request, already validated (names, email format, Ugandan phone, password policy). */
-    public record Command(String firstName, String lastName, String email, String phone, String password) {
+    /**
+     * The request, already validated (names, email format, Ugandan phone, password policy).
+     *
+     * @param termsVersion the Terms of Service version the person was shown
+     * @param privacyVersion the Privacy Notice version the person was shown
+     */
+    public record Command(
+            String firstName,
+            String lastName,
+            String email,
+            String phone,
+            String password,
+            int termsVersion,
+            int privacyVersion) {
         @Override
         public String toString() {
             return "RegisterMember.Command[email=" + email + ", password=***]";
@@ -53,6 +67,7 @@ public class RegisterMember {
     private final AuditTrail auditTrail;
     private final VerificationCodes codes;
     private final IdentityMessages messages;
+    private final SignUpTerms signUpTerms;
     private final IdentityProperties properties;
     private final BusinessClock clock;
     private final TransactionTemplate transaction;
@@ -67,6 +82,7 @@ public class RegisterMember {
             AuditTrail auditTrail,
             VerificationCodes codes,
             IdentityMessages messages,
+            SignUpTerms signUpTerms,
             IdentityProperties properties,
             BusinessClock clock,
             TransactionTemplate transaction) {
@@ -79,6 +95,7 @@ public class RegisterMember {
         this.auditTrail = auditTrail;
         this.codes = codes;
         this.messages = messages;
+        this.signUpTerms = signUpTerms;
         this.properties = properties;
         this.clock = clock;
         this.transaction = transaction;
@@ -107,7 +124,14 @@ public class RegisterMember {
         // A Sobola ID clash with a concurrent sign-up is astronomically rare: one retry settles it.
         for (int attempt = 1; ; attempt++) {
             try {
-                return transaction.execute(status -> create(firstName, lastName, email, phone, passwordHash));
+                return transaction.execute(status -> create(
+                        firstName,
+                        lastName,
+                        email,
+                        phone,
+                        passwordHash,
+                        command.termsVersion(),
+                        command.privacyVersion()));
             } catch (DataIntegrityViolationException ex) {
                 // Two sign-ups with the same email or phone at the same moment: both passed the early
                 // check, the unique index stopped the second. Give it the same answer.
@@ -125,11 +149,20 @@ public class RegisterMember {
         }
     }
 
-    private Session create(String firstName, String lastName, String email, String phone, String passwordHash) {
+    private Session create(
+            String firstName,
+            String lastName,
+            String email,
+            String phone,
+            String passwordHash,
+            int termsVersion,
+            int privacyVersion) {
         User user = new User(UuidV7.generate(clock.now()), sobolaIds.next(), firstName, lastName, email, phone);
         user.grant(roles.findById(Role.MEMBER).orElseThrow());
         users.saveAndFlush(user);
         credentials.save(new Credential(user.getId(), passwordHash, clock.now(), false));
+        // A stale version or no published terms throws here and rolls the whole sign-up back.
+        signUpTerms.recordAcceptance(user.getId(), termsVersion, privacyVersion);
         auditTrail.record(
                 Actor.user(user.getId()),
                 AUDIT_ACTION,

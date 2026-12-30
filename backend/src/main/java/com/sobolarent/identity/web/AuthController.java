@@ -51,14 +51,22 @@ class AuthController {
             summary = "Sign up as a member",
             description = "Creates a MEMBER with a random Sobola ID and signs them in. Email and Ugandan phone are "
                     + "both required; the password needs 12+ characters, must not be a common password or contain "
-                    + "the person's name, email or phone. `@sobolarent.com` addresses cannot sign up.")
+                    + "the person's name, email or phone. `@sobolarent.com` addresses cannot sign up. Send the "
+                    + "Terms of Service and Privacy Notice versions you showed (`GET /legal/{slug}/current`): "
+                    + "signing up accepts them.")
     @ApiResponse(responseCode = "201", description = "Signed up and signed in. `Location: /api/v1/me`.")
     @ApiResponse(responseCode = "400", description = "`VALIDATION_FAILED`: every bad field is listed in `errors`.")
-    @ApiResponse(responseCode = "409", description = "`EMAIL_ALREADY_REGISTERED` or `PHONE_ALREADY_REGISTERED`.")
+    @ApiResponse(
+            responseCode = "409",
+            description = "`EMAIL_ALREADY_REGISTERED`, `PHONE_ALREADY_REGISTERED`, or `LEGAL_VERSION_OUTDATED`: "
+                    + "newer terms came out meanwhile; reload them, show them, send again.")
     @ApiResponse(responseCode = "422", description = "`PASSWORD_TOO_PERSONAL` or `STAFF_EMAIL_NOT_ALLOWED`.")
     @ApiResponse(
             responseCode = "429",
             description = "`RATE_LIMITED`: too many sign-ups from this address (30 an hour). See `Retry-After`.")
+    @ApiResponse(
+            responseCode = "503",
+            description = "`LEGAL_TERMS_UNAVAILABLE`: no terms are published yet, so sign-up is not open.")
     @PostMapping("/register")
     ResponseEntity<SessionResponse> register(
             @Valid @RequestBody RegisterRequest body, HttpServletRequest request, HttpServletResponse response) {
